@@ -20,7 +20,7 @@ shared secret.
 | `src/lib.js` | The rules: validation, rate limits, what the AI may return, the memory form |
 | `schema.sql` | The database tables |
 | `wrangler.jsonc` | Cloudflare settings |
-| `test/` | 103 automated tests. Run them with `npm test` |
+| `test/` | 112 automated tests. Run them with `npm test` |
 | `roblox/NpcBrain.luau` | Example Roblox server script that calls the backend (not tested yet) |
 
 ## What has been tested, and what has not
@@ -51,7 +51,7 @@ npm install
 npm test
 ```
 
-All 103 tests should pass.
+All 112 tests should pass.
 
 ### Try it on your own PC first
 

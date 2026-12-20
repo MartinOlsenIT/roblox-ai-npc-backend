@@ -95,6 +95,9 @@ async function route(request, env) {
   if (!handler) return json({ error: 'not_found' }, 404);
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
 
+  // Refuse an announced huge body before reading it into memory.
+  const declared = Number(request.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > MAX_BODY_CHARS * 4) return json({ error: 'too_large' }, 413);
   const text = await request.text();
   if (text.length > MAX_BODY_CHARS) return json({ error: 'too_large' }, 413);
 
@@ -161,14 +164,14 @@ async function handleMessage(env, body, path) {
     return json({ error: 'forbidden' }, 403);
   }
 
-  const rate = await readRate(env, playerId);
-  const verdict = checkRate(rate, limitsFrom(env));
+  // Check and count in one step, so a burst of parallel messages cannot all
+  // slip past the limits. Counted before the call, so a failing or slow
+  // Claude still uses allowance.
+  const verdict = await reserveCall(env, playerId);
   if (!verdict.ok) {
     if (verdict.reason !== 'cooldown') await logSecurity(env, 'rate_limited', verdict.reason, sessionId, playerId);
     return json({ error: 'rate_limited', reason: verdict.reason }, 429);
   }
-  // Counted before the call, so a failing or slow Claude still uses allowance.
-  await countCall(env, rate, playerId);
 
   const [memoryRows, turnRows] = await Promise.all([
     env.DB.prepare(
@@ -250,12 +253,10 @@ async function handleEndConversation(env, body, path) {
   const wipe = env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId);
 
   // The summary is one more Claude call, so it also respects the spending cap.
-  const rate = await readRate(env, playerId);
-  if (rate.globalCount >= limitsFrom(env).globalDaily) {
+  if (!(await reserveGlobal(env, Date.now(), todayUtc()))) {
     await wipe.run();
     return json({ saved: false });
   }
-  await countCall(env, rate, playerId, { globalOnly: true });
 
   const transcript = turns.results
     .map((t) => (t.role === 'player' ? `They said: <player_said>${t.text}</player_said>` : `You said: ${t.text}`))
@@ -458,15 +459,48 @@ async function readRate(env, playerId) {
   };
 }
 
-// Adds one to today's counters. The counter resets itself on a new day.
-async function countCall(env, rate, playerId, { globalOnly = false } = {}) {
-  const bump = (key) => env.DB.prepare(
+// Takes one call from today's global allowance, if any is left. The check and
+// the count are a single database statement, so two requests at the same
+// moment can never both take the last one. A new day starts again from 1.
+async function reserveGlobal(env, now, today) {
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, last_at, day, count) VALUES ('global', ?, ?, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN day = excluded.day THEN count + 1 ELSE 1 END,
+       day = excluded.day, last_at = excluded.last_at
+     WHERE day <> excluded.day OR count < ?
+     RETURNING count`,
+  ).bind(now, today, limitsFrom(env).globalDaily).first();
+  return row !== null && limitsFrom(env).globalDaily > 0;
+}
+
+// The same for one player: the cooldown and the daily limit are checked and
+// counted in one statement.
+async function reservePlayer(env, playerId, now, today) {
+  const limits = limitsFrom(env);
+  const row = await env.DB.prepare(
     `INSERT INTO rate_limits (key, last_at, day, count) VALUES (?, ?, ?, 1)
      ON CONFLICT(key) DO UPDATE SET
        count = CASE WHEN day = excluded.day THEN count + 1 ELSE 1 END,
-       day = excluded.day, last_at = excluded.last_at`,
-  ).bind(key, rate.now, rate.today);
-  await env.DB.batch(globalOnly ? [bump('global')] : [bump(`p:${playerId}`), bump('global')]);
+       day = excluded.day, last_at = excluded.last_at
+     WHERE excluded.last_at - last_at >= ? AND (day <> excluded.day OR count < ?)
+     RETURNING count`,
+  ).bind(`p:${playerId}`, now, today, limits.cooldownMs, limits.perPlayerDaily).first();
+  return row !== null && limits.perPlayerDaily > 0;
+}
+
+// Reserves one Claude call for this player, or says why not.
+async function reserveCall(env, playerId) {
+  const now = Date.now();
+  const today = todayUtc();
+  if (!(await reserveGlobal(env, now, today))) return { ok: false, reason: 'global_daily' };
+  if (await reservePlayer(env, playerId, now, today)) return { ok: true };
+
+  // The player was refused: give the global call back, then find out why.
+  await env.DB.prepare("UPDATE rate_limits SET count = count - 1 WHERE key = 'global' AND day = ? AND count > 0")
+    .bind(today).run();
+  const verdict = checkRate({ ...(await readRate(env, playerId)), now, globalCount: 0 }, limitsFrom(env));
+  return { ok: false, reason: verdict.ok ? 'cooldown' : verdict.reason };
 }
 
 function securityInsert(env, kind, detail, sessionId, playerId) {
