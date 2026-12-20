@@ -1,0 +1,17 @@
+{
+  "name": "npc-backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 execute npc-db --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute npc-db --remote --file=schema.sql"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261216.0",
+    "wrangler": "4.176.0"
+  }
+}

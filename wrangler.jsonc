@@ -1,0 +1,31 @@
+﻿{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "npc-backend",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+
+  // The database. Replace database_id with the id that
+  // "npx wrangler d1 create npc-db" prints.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "npc-db", "database_id": "PASTE-YOUR-DATABASE-ID-HERE" }
+  ],
+
+  // Settings that are NOT secret. Change them here and redeploy.
+  "vars": {
+    "CLAUDE_MODEL": "claude-haiku-5-5",
+    "COOLDOWN_MS": "2000",        // wait between messages, per player
+    "PER_PLAYER_DAILY": "300",    // messages per player per day
+    "GLOBAL_DAILY": "20000",      // spending cap: Claude calls per day, everyone
+    // The two 18+ switches. Both are on, for a game with the Restricted rating.
+    // For an all-ages game set them to "false" and "all_ages".
+    "KEEP_CHAT_MEMORY": "true",      // NPCs keep chat memories after the player leaves
+    "CONTENT_RATING": "restricted"   // dark horror tone; "all_ages" for the family-safe prompt
+  },
+
+  "observability": { "enabled": true }
+
+  // The three secrets are NOT in this file. Set them with:
+  //   npx wrangler secret put GAME_SECRET
+  //   npx wrangler secret put ADMIN_TOKEN
+  //   npx wrangler secret put ANTHROPIC_API_KEY
+}

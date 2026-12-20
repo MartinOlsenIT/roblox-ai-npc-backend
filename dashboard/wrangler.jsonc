@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "npc-dashboard",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+
+  // The SAME database as the NPC backend. The dashboard only reads it.
+  "d1_databases": [
+    { "binding": "DB", "database_name": "npc-db", "database_id": "PASTE-YOUR-DATABASE-ID-HERE" }
+  ],
+
+  "vars": {
+    // Keep equal to GLOBAL_DAILY in the backend's wrangler.jsonc (only used for the usage bar).
+    "GLOBAL_DAILY": "20000"
+  },
+
+  "observability": { "enabled": true }
+
+  // The one secret is NOT in this file. It is set with:
+  //   npx wrangler secret put DASHBOARD_PASSWORD
+}

@@ -1,0 +1,5 @@
+# Copy this file to ".dev.vars" for local testing with "npm run dev".
+# Never upload .dev.vars anywhere. It is listed in .gitignore.
+GAME_SECRET=local-game-secret-change-me
+ADMIN_TOKEN=local-admin-token-change-me
+ANTHROPIC_API_KEY=sk-ant-your-key-here
