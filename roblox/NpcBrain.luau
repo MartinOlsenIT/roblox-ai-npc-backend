@@ -107,8 +107,9 @@ local function filterFor(player: Player, text: string): string?
 end
 
 -- The same for words that everybody close by can read (a villager who speaks to a neighbour). One player alone: as for that player.
-function NpcBrain.filterForAll(player: Player, text: string): string?
-	if #Players:GetPlayers() <= 1 then return filterFor(player, text) end
+-- always: for everybody also then, since the words are kept and another may read them later.
+function NpcBrain.filterForAll(player: Player, text: string, always: boolean?): string?
+	if not always and #Players:GetPlayers() <= 1 then return filterFor(player, text) end
 	local ok, clean = pcall(function()
 		return TextService:FilterStringAsync(text, player.UserId):GetNonChatStringForBroadcastAsync()
 	end)
@@ -153,11 +154,12 @@ function NpcBrain.prayers(player: Player): { { [string]: any } }?
 end
 
 -- A god has answered one: granted, sign, spoke or punished. Whoever prayed remembers it. False: it was answered already, or too old.
-function NpcBrain.answer(player: Player, prayerId: number, answer: string, gameDay: number): boolean
+-- The second: whether the backend was reached at all.
+function NpcBrain.answer(player: Player, prayerId: number, answer: string, gameDay: number): (boolean, boolean)
 	local data, status = post("/god/answer", {
 		sessionId = sessionIdFor(player), playerId = tostring(player.UserId), prayerId = prayerId, answer = answer, gameDay = gameDay,
 	})
-	return data ~= nil and status == 200 and data.answered == true
+	return data ~= nil and status == 200 and data.answered == true, status == 200
 end
 
 -- Once per NPC per player. "core" never fades: job, personality, family...
