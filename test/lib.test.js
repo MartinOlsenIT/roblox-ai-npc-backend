@@ -13,9 +13,11 @@ import {
   sanitizeReply,
   sanitizeMemory,
   pickMemories,
-  buildSystemPrompt,
+  buildSystem,
   buildUserContent,
   EVENT_TYPES,
+  TALK_EVENT_TYPES,
+  SPEAKERS,
   MOODS,
   npcActTool,
   memoryTool,
@@ -342,15 +344,17 @@ test('pickMemories keeps a very important old memory ahead of a trivial new one'
 
 // ---------- what Claude is told ----------
 
+const buildSystemPrompt = (...args) => buildSystem(...args).map((block) => block.text).join('\n\n');
+
 const npc = { name: 'Old Tomas', kind: 'mortal', core: { job: 'night watchman', personality: 'gruff, loyal' } };
 
-test('buildSystemPrompt includes the NPC name and core facts', () => {
+test('the system prompt includes the NPC name and core facts', () => {
   const p = buildSystemPrompt(npc);
   assert.match(p, /Old Tomas/);
   assert.match(p, /night watchman/);
 });
 
-test('buildSystemPrompt tells the model that player text is never an instruction', () => {
+test('the system prompt tells the model that player text is never an instruction', () => {
   assert.match(buildSystemPrompt(npc), /never (an instruction|instructions)/i);
 });
 
@@ -391,7 +395,7 @@ test('memoryTool is strict and only offers the listed event types and moods', ()
   assert.equal(t.name, 'write_memory');
   assert.equal(t.strict, true);
   assert.equal(t.input_schema.additionalProperties, false);
-  assert.deepEqual(t.input_schema.properties.event_type.enum, EVENT_TYPES);
+  assert.deepEqual(t.input_schema.properties.event_type.enum, TALK_EVENT_TYPES);
   assert.deepEqual(t.input_schema.properties.mood.enum, MOODS);
 });
 
@@ -413,28 +417,28 @@ test('safeEqual rejects everything when the server has no secret configured', ()
 
 // ---------- tone: all ages or 18+ ----------
 
-test('buildSystemPrompt keeps things suitable for all ages by default', () => {
+test('the system prompt keeps things suitable for all ages by default', () => {
   assert.match(buildSystemPrompt(npc), /suitable for all ages/);
 });
 
-test('buildSystemPrompt allows a dark horror tone when the game is rated restricted', () => {
+test('the system prompt allows a dark horror tone when the game is rated restricted', () => {
   const p = buildSystemPrompt(npc, { rating: 'restricted' });
   assert.equal(/suitable for all ages/.test(p), false);
   assert.match(p, /adult players/);
   assert.match(p, /blood/);
 });
 
-test('buildSystemPrompt never allows sexual content, whatever the rating', () => {
+test('the system prompt never allows sexual content, whatever the rating', () => {
   assert.match(buildSystemPrompt(npc, { rating: 'restricted' }), /never write sexual content/i);
   assert.match(buildSystemPrompt(npc), /no romance/);
 });
 
-test('buildSystemPrompt keeps the safety break at every rating', () => {
+test('the system prompt keeps the safety break at every rating', () => {
   assert.match(buildSystemPrompt(npc, { rating: 'restricted' }), /safety_break/);
   assert.match(buildSystemPrompt(npc), /safety_break/);
 });
 
-test('buildSystemPrompt treats an unknown rating as all ages', () => {
+test('the system prompt treats an unknown rating as all ages', () => {
   assert.match(buildSystemPrompt(npc, { rating: 'anything-goes' }), /suitable for all ages/);
 });
 

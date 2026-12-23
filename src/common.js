@@ -1,0 +1,212 @@
+// What every route needs: answering in JSON, the security log, the rate limits,
+// loading an NPC, and the one function that calls Claude.
+//
+// All SQL uses "?" placeholders (bind), never text glued together, so player
+// text can never become part of a database command.
+
+import {
+  LIMITS, checkRate, validateId, buildSystem, npcActTool, memoryTool, readToolInput,
+} from './lib.js';
+import { MIND_LIMITS, npcThinkTool, costMicroUsd } from './minds.js';
+
+const CLAUDE_URL = 'https://api.anthropic.com/v1/messages';
+const DEFAULT_MODEL = 'claude-haiku-5-5';
+const CLAUDE_TIMEOUT_MS = 15000;
+
+// Every call sends the same three tools and forces the one it wants. Claude
+// keeps the tools and the world book together in its short-lived copy, so a
+// different list for each kind of call would mean paying full price three times.
+const TOOLS = [npcActTool(), memoryTool(), npcThinkTool()];
+
+const JSON_HEADERS = {
+  'content-type': 'application/json; charset=utf-8',
+  'x-content-type-options': 'nosniff',
+  'cache-control': 'no-store',
+};
+
+export const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
+
+export async function badRequest(env, path, error, body) {
+  await logSecurity(env, 'bad_request', `${path}: ${error}`, body && body.sessionId, body && body.playerId);
+  return json({ error: 'bad_request', detail: error }, 400);
+}
+
+export function loadNpc(env, sessionId, npcId) {
+  return env.DB.prepare(
+    `SELECT n.name, n.kind, n.core, s.player_id FROM npcs n
+     JOIN sessions s ON s.id = n.session_id
+     WHERE n.session_id = ? AND n.npc_id = ?`,
+  ).bind(sessionId, npcId).first();
+}
+
+export const toMemory = (row) => ({
+  id: row.id, about: row.about, eventType: row.event_type, mood: row.mood || 'calm',
+  importance: row.importance, note: row.note, gameDay: row.game_day,
+});
+
+export function limitsFrom(env) {
+  const number = (value, fallback) => (value !== undefined && value !== '' && Number.isFinite(Number(value)) ? Number(value) : fallback);
+  return {
+    cooldownMs: number(env.COOLDOWN_MS, LIMITS.cooldownMs),
+    perPlayerDaily: number(env.PER_PLAYER_DAILY, LIMITS.perPlayerDaily),
+    globalDaily: number(env.GLOBAL_DAILY, LIMITS.globalDaily),
+    monthlyBudgetUsd: number(env.MONTHLY_BUDGET_USD, 200),
+    thinkPerPlayerDaily: number(env.THINK_PER_PLAYER_DAILY, MIND_LIMITS.perPlayerDaily),
+    thinkGlobalDaily: number(env.THINK_GLOBAL_DAILY, MIND_LIMITS.globalDaily),
+    thinkCooldownMs: number(env.THINK_COOLDOWN_MS, MIND_LIMITS.npcCooldownMs),
+  };
+}
+
+export const todayUtc = () => new Date().toISOString().slice(0, 10);
+
+export async function readRate(env, playerId) {
+  const today = todayUtc();
+  const rows = await env.DB.prepare('SELECT key, last_at, day, count FROM rate_limits WHERE key IN (?, ?)')
+    .bind(`p:${playerId}`, 'global').all();
+  const player = rows.results.find((r) => r.key !== 'global');
+  const global = rows.results.find((r) => r.key === 'global');
+  return {
+    now: Date.now(),
+    today,
+    lastAt: player ? player.last_at : null,
+    storedDay: player ? player.day : null,
+    playerCount: player ? player.count : 0,
+    globalCount: global && global.day === today ? global.count : 0,
+  };
+}
+
+// Takes one call from today's global allowance, if any is left. The check and
+// the count are a single database statement, so two requests at the same
+// moment can never both take the last one. A new day starts again from 1.
+export async function reserveGlobal(env, now, today) {
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, last_at, day, count) VALUES ('global', ?, ?, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN day = excluded.day THEN count + 1 ELSE 1 END,
+       day = excluded.day, last_at = excluded.last_at
+     WHERE day <> excluded.day OR count < ?
+     RETURNING count`,
+  ).bind(now, today, limitsFrom(env).globalDaily).first();
+  return row !== null && limitsFrom(env).globalDaily > 0;
+}
+
+// The same for one player: the cooldown and the daily limit are checked and
+// counted in one statement.
+export async function reservePlayer(env, playerId, now, today) {
+  const limits = limitsFrom(env);
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, last_at, day, count) VALUES (?, ?, ?, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN day = excluded.day THEN count + 1 ELSE 1 END,
+       day = excluded.day, last_at = excluded.last_at
+     WHERE excluded.last_at - last_at >= ? AND (day <> excluded.day OR count < ?)
+     RETURNING count`,
+  ).bind(`p:${playerId}`, now, today, limits.cooldownMs, limits.perPlayerDaily).first();
+  return row !== null && limits.perPlayerDaily > 0;
+}
+
+// Reserves one Claude call for this player, or says why not.
+export async function reserveCall(env, playerId) {
+  const now = Date.now();
+  const today = todayUtc();
+  if (!(await reserveGlobal(env, now, today))) return { ok: false, reason: 'global_daily' };
+  if (await reservePlayer(env, playerId, now, today)) return { ok: true };
+
+  // The player was refused: give the global call back, then find out why.
+  await env.DB.prepare("UPDATE rate_limits SET count = count - 1 WHERE key = 'global' AND day = ? AND count > 0")
+    .bind(today).run();
+  const verdict = checkRate({ ...(await readRate(env, playerId)), now, globalCount: 0 }, limitsFrom(env));
+  return { ok: false, reason: verdict.ok ? 'cooldown' : verdict.reason };
+}
+
+export function securityInsert(env, kind, detail, sessionId, playerId) {
+  return env.DB.prepare('INSERT INTO security_log (at, kind, detail, session_id, player_id) VALUES (?, ?, ?, ?, ?)').bind(
+    Date.now(), kind, String(detail).slice(0, 200),
+    validateId(sessionId) ? sessionId : null,   // only clean ids are stored,
+    validateId(playerId) ? playerId : null,     // never whatever was sent
+  );
+}
+
+export async function logSecurity(env, kind, detail, sessionId, playerId) {
+  try {
+    await securityInsert(env, kind, detail, sessionId, playerId).run();
+  } catch (error) {
+    console.error('could not write security log', error);
+  }
+}
+
+// Takes one use of an allowance, if any is left: "at most `daily` a day, and at
+// least `cooldownMs` between two". Checked and counted in one statement, so two
+// requests at the same moment can never both take the last one.
+export async function takeAllowance(env, key, { daily, cooldownMs = 0 }) {
+  if (!(daily > 0)) return false;
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, last_at, day, count) VALUES (?, ?, ?, 1)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN day = excluded.day THEN count + 1 ELSE 1 END,
+       day = excluded.day, last_at = excluded.last_at
+     WHERE excluded.last_at - last_at >= ? AND (day <> excluded.day OR count < ?)
+     RETURNING count`,
+  ).bind(key, Date.now(), todayUtc(), cooldownMs, daily).first();
+  return row !== null;
+}
+
+// Asks Claude to answer as one character with one of the tools. Returns what it
+// filled in, or null if anything went wrong. "purpose" is talk, memory or think,
+// and only decides where the cost is written down.
+export async function askCharacter(env, { npc, messages, tool, maxTokens, purpose }) {
+  const response = await callClaude(env, {
+    model: env.CLAUDE_MODEL || DEFAULT_MODEL,
+    max_tokens: maxTokens,
+    system: buildSystem({ name: npc.name, kind: npc.kind, core: JSON.parse(npc.core) }, { rating: env.CONTENT_RATING }),
+    messages,
+    tools: TOOLS,
+    tool_choice: { type: 'tool', name: tool },
+  });
+  if (response) await recordSpend(env, purpose, costMicroUsd(response.usage));
+  return readToolInput(response, tool);
+}
+
+// What this calendar month has cost so far, against the budget.
+export async function spendThisMonth(env) {
+  const row = await env.DB.prepare('SELECT COALESCE(SUM(micro_usd), 0) AS total FROM spend WHERE day >= ?')
+    .bind(`${todayUtc().slice(0, 7)}-01`).first();
+  return { spentMicro: row.total, budgetUsd: limitsFrom(env).monthlyBudgetUsd };
+}
+
+// The diary of what Claude has really cost, in millionths of a dollar.
+async function recordSpend(env, purpose, microUsd) {
+  try {
+    await env.DB.prepare(
+      `INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, 1, ?)
+       ON CONFLICT(day, purpose) DO UPDATE SET calls = calls + 1, micro_usd = micro_usd + excluded.micro_usd`,
+    ).bind(todayUtc(), purpose, microUsd).run();
+  } catch (error) {
+    // A missing line in the diary must never cost the player an answer.
+    console.error('could not write spend', error);
+  }
+}
+
+// One call to Claude. Returns the parsed answer, or null if anything went wrong.
+async function callClaude(env, body) {
+  try {
+    const response = await fetch(CLAUDE_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': env.ANTHROPIC_API_KEY,
+        'anthropic-version': '2023-06-01',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(CLAUDE_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      console.error('claude error', response.status, (await response.text()).slice(0, 300));
+      return null;
+    }
+    return await response.json();
+  } catch (error) {
+    console.error('claude call failed', error);
+    return null;
+  }
+}

@@ -4,11 +4,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { workerModules } from '../support/worker-modules.js';
 
 const GAME_SECRET = 'test-game-secret';
-const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const KEEP = process.env.TEST_KEEP_CHAT_MEMORY || 'true';
 
 let mf;
@@ -18,10 +17,7 @@ let claudeReply;
 
 before(async () => {
   mf = new Miniflare(convertV4MiniflareOptions({
-    modules: [
-      { type: 'ESModule', path: SRC + 'index.js' },
-      { type: 'ESModule', path: SRC + 'lib.js' },
-    ],
+    modules: workerModules,
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: 'test-db-keep' },
     bindings: { GAME_SECRET, ADMIN_TOKEN: 'x', ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', KEEP_CHAT_MEMORY: KEEP },
@@ -70,6 +66,6 @@ test('with KEEP_CHAT_MEMORY on, a chat memory survives the player leaving and re
   claudeCalls = [];
   claudeReply = { say: 'You again!', action: 'none', target: 'nobody' };
   await post('/npc/message', { ...message, scene: { ...message.scene, gameDay: 9 } });
-  assert.match(claudeCalls[0].messages.at(-1).content, /befriended 4242/);
+  assert.match(claudeCalls[0].messages.at(-1).content, /befriended the stranger/);
   assert.match(claudeCalls[0].messages.at(-1).content, /polite stranger/);
 });

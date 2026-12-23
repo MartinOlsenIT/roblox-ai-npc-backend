@@ -5,19 +5,15 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { workerModules } from '../support/worker-modules.js';
 
 const GAME_SECRET = 'test-game-secret';
-const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 
 function makeWorker(dbName, bindings) {
   const state = { calls: 0 };
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: [
-      { type: 'ESModule', path: SRC + 'index.js' },
-      { type: 'ESModule', path: SRC + 'lib.js' },
-    ],
+    modules: workerModules,
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: dbName },
     bindings: { GAME_SECRET, ADMIN_TOKEN: 'x', ANTHROPIC_API_KEY: 'sk-test', ...bindings },
