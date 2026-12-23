@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STEPS, SIGHTS, ANSWERS, PRAYER_KINDS, MIND_LIMITS, STRANGER,
+  STEPS, SIGHTS, ANSWERS, PRAYER_KINDS, MIND_LIMITS, NEWCOMER,
   validateThinkRequest, validateToldRequest, validateAnswerRequest,
-  timeOfDay, faithWord, mayPray, buildThinkContent, npcThinkTool, sanitizeThought,
+  faithWord, mayPray, buildThinkContent, npcThinkTool, sanitizeThought,
   cutAtWord, gossipWeight, answerNote, silenceNote, clampFaith,
   costMicroUsd, budgetPace, nextThinkIn,
 } from '../src/minds.js';
-import { MOODS } from '../src/lib.js';
+import { MOODS, timeOfDay } from '../src/lib.js';
 import { GODS } from '../src/world.js';
 
 const scene = (over = {}) => ({
@@ -58,13 +58,13 @@ const ask = (over = {}, sceneOver = {}) => buildThinkContent({
   memories: [], mind: null, faith: {}, prayers: [], canPray: true, ...over,
 });
 
-test('the player is "the stranger": the Roblox id never reaches the AI', () => {
+test('the player is "the newcomer": the Roblox id never reaches the AI', () => {
   const text = ask({
     memories: [{ gameDay: 1, eventType: 'witnessed_feeding', about: '4242', mood: 'afraid', importance: 9, note: '' }],
   }, { sights: [{ what: 'saw_feeding', who: '4242' }] });
   assert.equal(text.includes('4242'), false);
-  assert.ok(text.includes(STRANGER));
-  assert.match(text, /You saw the stranger drink blood/);
+  assert.ok(text.includes(NEWCOMER));
+  assert.match(text, /You saw the newcomer drink blood/);
 });
 
 test('the villager sees who is near, by name, trade and temper', () => {
@@ -158,14 +158,14 @@ test('a villager only talks to somebody who is there, and only with words', () =
 });
 
 test('the villager may speak to the player, but never answers for the player', () => {
-  const t = clean({ steps: [step({ do: 'talk_to', with: STRANGER, say: 'You there.', reply: 'I confess!' })] }).steps[0];
+  const t = clean({ steps: [step({ do: 'talk_to', with: NEWCOMER, say: 'You there.', reply: 'I confess!' })] }).steps[0];
   assert.equal(t.with, '4242');
   assert.equal(t.reply, '');
 });
 
-test('gossip about the stranger gets the real id back; gossip about nobody known gets none', () => {
+test('gossip about the newcomer gets the real id back; gossip about nobody known gets none', () => {
   const about = (id) => clean({ steps: [step({ do: 'talk_to', with: 'villager_Aud', say: 'Did you see?', about: id })] }).steps[0].about;
-  assert.equal(about(STRANGER), '4242');
+  assert.equal(about(NEWCOMER), '4242');
   assert.equal(about('villager_Aud'), null);
   assert.equal(about('the king'), null);
 });
@@ -214,6 +214,7 @@ test('every answer to every kind of prayer to every god is a whole sentence', ()
       assert.equal(/undefined/.test(silenceNote({ god, kind })), false);
     }
   }
+  assert.equal(answerNote('granted', { god: 'thor', kind: 'thanks' }), 'I gave thanks to Thor, and I felt that I was heard.');
   assert.equal(answerNote('spoke', { god: 'thor', kind: 'healing' }), 'I prayed to Thor for healing, and Thor spoke to me.');
 });
 

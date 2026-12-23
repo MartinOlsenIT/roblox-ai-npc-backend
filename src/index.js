@@ -27,12 +27,13 @@ import {
   pickMemories,
   buildUserContent,
   SPEAKERS,
+  namer,
 } from './lib.js';
 import {
   json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc,
-  reserveCall, reserveGlobal, askCharacter, spendThisMonth,
+  reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, WHILE_HERE,
 } from './common.js';
-import { STRANGER } from './minds.js';
+import { MIND_LIMITS } from './minds.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer } from './mind-routes.js';
 
 const MAX_BODY_CHARS = 8000;
@@ -40,6 +41,8 @@ const TURNS_SENT_TO_CLAUDE = 6;   // short-term memory: last 3 exchanges
 const TURNS_KEPT = 12;
 const MEMORIES_SENT_TO_CLAUDE = 5;
 const MEMORIES_CONSIDERED = 200;
+const TOLD_SENT_TO_CLAUDE = 3;
+const CHAT_KEPT_AT_MOST_MS = 24 * 3600 * 1000;
 
 const SILENT = { say: '', action: 'none', target: null };
 
@@ -134,6 +137,9 @@ async function handleRegister(env, body, path) {
       `INSERT INTO npcs (session_id, npc_id, name, kind, core, created_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(session_id, npc_id) DO UPDATE SET name = excluded.name, kind = excluded.kind, core = excluded.core`,
     ).bind(sessionId, npcId, name, kind, JSON.stringify(core), now),
+    // Raw chat goes when a player leaves. If a game server crashed and never said
+    // so, it goes here, a day later at most.
+    env.DB.prepare('DELETE FROM turns WHERE created_at < ?').bind(now - CHAT_KEPT_AT_MOST_MS),
   ]);
 
   return json({ ok: true });
@@ -157,6 +163,9 @@ async function handleMessage(env, body, path) {
     return json({ error: 'forbidden' }, 403);
   }
 
+  // The month's money is gone. Thinking stopped long before this.
+  if (await monthIsSpent(env)) return json({ error: 'rate_limited', reason: 'month_budget' }, 429);
+
   // Check and count in one step, so a burst of parallel messages cannot all
   // slip past the limits. Counted before the call, so a failing or slow
   // Claude still uses allowance.
@@ -169,11 +178,11 @@ async function handleMessage(env, body, path) {
   // Somebody else has begun to speak (a god, after the player). The old talk is
   // over; what was said there must not be mixed into this one.
   const talk = await env.DB.prepare('SELECT speaker FROM talks WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).first();
-  if (talk && talk.speaker !== speaker) {
+  if ((talk ? talk.speaker : 'self') !== speaker) {
     await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).run();
   }
 
-  const [memoryRows, turnRows, mind] = await Promise.all([
+  const [memoryRows, turnRows, mind, nameRows, toldRows] = await Promise.all([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT ?`,
@@ -181,7 +190,13 @@ async function handleMessage(env, body, path) {
     env.DB.prepare(
       'SELECT role, text FROM turns WHERE session_id = ? AND npc_id = ? ORDER BY id DESC LIMIT ?',
     ).bind(sessionId, npcId, TURNS_SENT_TO_CLAUDE).all(),
-    env.DB.prepare('SELECT mood, thought FROM minds WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).first(),
+    env.DB.prepare('SELECT mood, thought FROM minds WHERE session_id = ? AND npc_id = ? AND updated_at > ?')
+      .bind(sessionId, npcId, Date.now() - MIND_LIMITS.freshMs).first(),
+    env.DB.prepare('SELECT npc_id, name FROM npcs WHERE session_id = ?').bind(sessionId).all(),
+    env.DB.prepare(
+      `SELECT listener, say, reply FROM tellings
+       WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?`,
+    ).bind(sessionId, npcId, TOLD_SENT_TO_CLAUDE).all(),
   ]);
 
   const memories = pickMemories(memoryRows.results.map(toMemory), {
@@ -191,14 +206,21 @@ async function handleMessage(env, body, path) {
   const history = turnsToMessages(turnRows.results.reverse());
   const input = await askCharacter(env, {
     npc,
-    messages: [...history, { role: 'user', content: buildUserContent({ message, scene, memories, playerId, speaker, mind }) }],
+    messages: [...history, {
+      role: 'user',
+      content: buildUserContent({
+        message, scene, memories, playerId, speaker, mind,
+        names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])),
+        told: toldRows.results.reverse(),
+      }),
+    }],
     tool: 'npc_act',
     maxTokens: 300,
     purpose: 'talk',
   });
   if (!input) return json({ ...SILENT, error: 'ai_unavailable' }, 502);
 
-  const reply = sanitizeReply(input, scene.targets);
+  const reply = sanitizeReply(input, scene.targets, playerId);
   const now = Date.now();
 
   if (reply.action === 'safety_break') {
@@ -211,14 +233,17 @@ async function handleMessage(env, body, path) {
   }
 
   await env.DB.batch([
+    // If somebody else has spoken while Claude was answering, their talk is over.
     env.DB.prepare(
-      `INSERT INTO talks (session_id, npc_id, speaker) VALUES (?, ?, ?)
+      `DELETE FROM turns WHERE session_id = ? AND npc_id = ? AND
+         COALESCE((SELECT speaker FROM talks WHERE session_id = ? AND npc_id = ?), 'self') <> ?`,
+    ).bind(sessionId, npcId, sessionId, npcId, speaker),
+    env.DB.prepare(
+      `INSERT INTO talks (session_id, npc_id, speaker) SELECT ?, ?, ? ${WHILE_HERE}
        ON CONFLICT(session_id, npc_id) DO UPDATE SET speaker = excluded.speaker`,
-    ).bind(sessionId, npcId, speaker),
-    env.DB.prepare('INSERT INTO turns (session_id, npc_id, role, text, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(sessionId, npcId, 'player', message, now),
-    env.DB.prepare('INSERT INTO turns (session_id, npc_id, role, text, created_at) VALUES (?, ?, ?, ?, ?)')
-      .bind(sessionId, npcId, 'npc', reply.say || '...', now),
+    ).bind(sessionId, npcId, speaker, sessionId),
+    addTurn(env, sessionId, npcId, 'player', message, now),
+    addTurn(env, sessionId, npcId, 'npc', reply.say || '...', now),
     env.DB.prepare(
       `DELETE FROM turns WHERE session_id = ? AND npc_id = ? AND id NOT IN
          (SELECT id FROM turns WHERE session_id = ? AND npc_id = ? ORDER BY id DESC LIMIT ?)`,
@@ -247,57 +272,53 @@ async function handleEndConversation(env, body, path) {
     return json({ error: 'forbidden' }, 403);
   }
 
-  const turns = await env.DB.prepare(
-    'SELECT role, text FROM turns WHERE session_id = ? AND npc_id = ? ORDER BY id ASC',
-  ).bind(sessionId, npcId).all();
-  if (turns.results.length === 0) return json({ saved: false });
+  // Taking the talk and wiping it is one statement: the raw chat is gone whatever
+  // happens next, and asking twice does not make two memories.
+  const taken = await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ? RETURNING id, role, text')
+    .bind(sessionId, npcId).all();
+  const turns = taken.results.sort((a, b) => a.id - b.id);
+  if (turns.length === 0) return json({ saved: false });
 
-  const wipe = env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId);
+  // The summary is one more Claude call, so it also respects the limits.
+  if (await monthIsSpent(env)) return json({ saved: false });
+  if (!(await takeAllowance(env, `e:${playerId}`, { daily: limitsFrom(env).perPlayerDaily }))) return json({ saved: false });
+  if (!(await reserveGlobal(env, Date.now(), todayUtc()))) return json({ saved: false });
 
-  // The summary is one more Claude call, so it also respects the spending cap.
-  if (!(await reserveGlobal(env, Date.now(), todayUtc()))) {
-    await wipe.run();
-    return json({ saved: false });
-  }
-
-  const transcript = turns.results
+  const transcript = turns
     .map((t) => (t.role === 'player' ? `They said: <player_said>${t.text}</player_said>` : `You said: ${t.text}`))
     .join('\n');
 
   // Whom was the talk with? The backend knows; the AI does not get to decide.
   const talk = await env.DB.prepare('SELECT speaker FROM talks WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).first();
   const speaker = SPEAKERS[talk ? talk.speaker : 'self'] || SPEAKERS.self;
-  const partner = speaker.about || STRANGER;
 
   const input = await askCharacter(env, {
     npc,
     messages: [{
       role: 'user',
       content:
-        `The talk with ${partner} is over. This is what was said:\n\n${transcript}\n\n` +
+        `The talk with ${namer({ playerId })(speaker.about || playerId)} is over. This is what was said:\n\n${transcript}\n\n` +
         'Use the write_memory tool to record how you will remember it, from your own point of view. ' +
-        'Write what they claimed as a claim, never as a fact. Never copy their words exactly. ' +
-        `For "about", write "${partner}".`,
+        'Write what they claimed as a claim, never as a fact. Never copy their words exactly.',
     }],
     tool: 'write_memory',
     maxTokens: 300,
     purpose: 'memory',
   });
 
-  const memory = sanitizeMemory(input, [partner, playerId]);
-  if (!memory) {
-    await wipe.run();
-    return json({ saved: false });
-  }
+  const memory = sanitizeMemory(input);
+  if (!memory) return json({ saved: false });
 
-  await env.DB.batch([
-    wipe,
-    env.DB.prepare(
-      `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
-       VALUES (?, ?, 'chat', ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(sessionId, npcId, speaker.about || playerId, memory.eventType, memory.mood, memory.importance, memory.note, gameDay, Date.now()),
-  ]);
-  return json({ saved: true });
+  // Walking away often means leaving the game. With KEEP_CHAT_MEMORY the memory
+  // of that last talk is wanted; without it, nothing may come in after the wipe.
+  const saved = await env.DB.prepare(
+    `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+     SELECT ?, ?, 'chat', ?, ?, ?, ?, ?, ?, ? ${env.KEEP_CHAT_MEMORY === 'true' ? '' : WHILE_HERE} RETURNING id`,
+  ).bind(
+    sessionId, npcId, speaker.about || playerId, memory.eventType, memory.mood, memory.importance, memory.note, gameDay, Date.now(),
+    ...(env.KEEP_CHAT_MEMORY === 'true' ? [] : [sessionId]),
+  ).first();
+  return json({ saved: saved !== null });
 }
 
 // ---------------------------------------------------------------------------
@@ -340,7 +361,8 @@ async function handleSessionEnd(env, body, path) {
   const statements = [
     env.DB.prepare('DELETE FROM turns WHERE session_id = ?').bind(sessionId),
     env.DB.prepare('DELETE FROM talks WHERE session_id = ?').bind(sessionId),
-    env.DB.prepare('DELETE FROM tellings WHERE session_id = ?').bind(sessionId),
+    env.DB.prepare('DELETE FROM tellings WHERE session_id = ? AND told_on IS NULL').bind(sessionId),
+    env.DB.prepare('DELETE FROM rate_limits WHERE substr(key, 1, ?) = ?').bind(sessionId.length + 3, `t:${sessionId}:`),
     env.DB.prepare('UPDATE sessions SET ended_at = ? WHERE id = ?').bind(Date.now(), sessionId),
   ];
   if (env.KEEP_CHAT_MEMORY !== 'true') {
@@ -348,6 +370,7 @@ async function handleSessionEnd(env, body, path) {
     statements.push(
       env.DB.prepare("DELETE FROM memories WHERE session_id = ? AND source IN ('chat', 'gossip')").bind(sessionId),
       env.DB.prepare('DELETE FROM minds WHERE session_id = ?').bind(sessionId),
+      env.DB.prepare('DELETE FROM tellings WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM prayers WHERE session_id = ?').bind(sessionId),
     );
   }
@@ -432,6 +455,12 @@ async function routeAdmin(request, env, url) {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+// One line of chat, kept only while the player is here.
+function addTurn(env, sessionId, npcId, role, text, at) {
+  return env.DB.prepare(`INSERT INTO turns (session_id, npc_id, role, text, created_at) SELECT ?, ?, ?, ?, ? ${WHILE_HERE}`)
+    .bind(sessionId, npcId, role, text, at, sessionId);
+}
 
 // Stored turns become alternating user/assistant messages. The list must
 // start with the player, so a leading NPC line is dropped.

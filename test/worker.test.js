@@ -25,7 +25,7 @@ function fakeClaude(request) {
     claudeCalls.push({ url: request.url, headers: Object.fromEntries(request.headers), body });
     if (claudeStatus !== 200) return new Response('{"error":"boom"}', { status: claudeStatus });
     const toolName = body.tool_choice && body.tool_choice.name;
-    return Response.json({ content: [{ type: 'tool_use', name: toolName, input: claudeReply }] });
+    return Response.json({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: toolName, input: claudeReply }] });
   });
 }
 
@@ -353,7 +353,7 @@ test('stored memories are shown to Claude on the next message', async () => {
   await post('/npc/register', npc());
   await post('/npc/event', { sessionId: 'sess_1', npcId: 'guard_01', eventType: 'attacked_by', about: '4242', importance: 9, gameDay: 2 });
   await post('/npc/message', msg());
-  assert.match(claudeCalls[0].body.messages.at(-1).content, /attacked_by the stranger/);
+  assert.match(claudeCalls[0].body.messages.at(-1).content, /The newcomer attacked me\./);
 });
 
 test('memories never leak from one session into another', async () => {

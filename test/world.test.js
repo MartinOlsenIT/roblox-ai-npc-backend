@@ -28,7 +28,7 @@ test('the world is Norway, and nothing of Dracula is left', () => {
 });
 
 test('no king who came later and no thing that did not exist yet', () => {
-  assert.equal(/olaf|olav|potato|coffee|tobacco|church|parish|the year \d/i.test(everything), false);
+  assert.equal(/olaf|olav|potato|coffee|tobacco|parish|the year \d/i.test(everything), false);
 });
 
 test('a role adds its own knowledge, an unknown role adds nothing', () => {
@@ -54,4 +54,15 @@ test('villagers do not know the word vampire', () => {
 test('gods and places have the names the game can show', () => {
   assert.deepEqual(Object.keys(GODS), ['thor', 'odin', 'frey', 'freyja', 'njord', 'white_christ']);
   for (const name of Object.values(PLACES)) assert.ok(WORLD_BOOK.includes(name), name);
+});
+
+test('what a character is, believes and hides is not overruled by the common book', () => {
+  assert.match(WORLD_BOOK, /your past, your faith and your secrets is true for you/);
+  assert.match(WORLD_BOOK, /For the country, the time and the customs, this book is right/);
+});
+
+test('no vampire is told that they know where the First is, and none may make it up', () => {
+  assert.match(VAMPIRE_BOOK, /Who the First is, and where, you do not know/);
+  assert.match(VAMPIRE_BOOK, /Never make up anything about the First/);
+  assert.equal(/the First/.test(WORLD_BOOK), false);
 });

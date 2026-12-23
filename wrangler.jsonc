@@ -15,12 +15,12 @@
     "CLAUDE_MODEL": "claude-haiku-5-5",
     "COOLDOWN_MS": "2000",        // wait between messages, per player
     "PER_PLAYER_DAILY": "300",    // messages per player per day
-    "GLOBAL_DAILY": "20000",      // spending cap: Claude calls per day, everyone
+    "GLOBAL_DAILY": "20000",      // talk and memory calls per day, everyone
     // The villagers' own thinking has its own limits, so it can never use up the
     // messages. Real cost is written down after every call (table "spend").
-    "MONTHLY_BUDGET_USD": "200",     // thinking slows down when this runs ahead of the month,
-                                     // and stops at 85 %, so talking always works
-    "THINK_PER_PLAYER_DAILY": "6000",
+    "MONTHLY_BUDGET_USD": "200",     // thinking slows down when this runs ahead of the month
+                                     // and stops at 85 %; talking stops when all of it is gone
+    "THINK_PER_PLAYER_DAILY": "6000", // lower to about 1500 before the game is open to others
     "THINK_GLOBAL_DAILY": "60000",
     // The two 18+ switches. Both are on, for a game with the Restricted rating.
     // For an all-ages game set them to "false" and "all_ages".

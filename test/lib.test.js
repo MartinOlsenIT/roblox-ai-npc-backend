@@ -270,40 +270,36 @@ const about = ['4242', 'guard_02'];
 
 test('sanitizeMemory accepts a well-formed memory', () => {
   const m = sanitizeMemory(
-    { event_type: 'helped_by', mood: 'grateful', importance: 7, note: 'He walked me home in the storm.', about: '4242' },
-    about,
+    { event_type: 'helped_by', mood: 'grateful', importance: 7, note: 'He walked me home in the storm.' },
   );
-  assert.deepEqual(m, {
-    eventType: 'helped_by', mood: 'grateful', importance: 7, note: 'He walked me home in the storm.', about: '4242',
-  });
+  // Whom it is about is not for the AI to say: the backend knows who was talking.
+  assert.deepEqual(m, { eventType: 'helped_by', mood: 'grateful', importance: 7, note: 'He walked me home in the storm.' });
 });
 
 test('sanitizeMemory rejects an event type that is not on the list', () => {
-  const m = sanitizeMemory({ event_type: 'is_admin', mood: 'calm', importance: 5, note: 'x', about: '4242' }, about);
+  const m = sanitizeMemory({ event_type: 'is_admin', mood: 'calm', importance: 5, note: 'x' });
   assert.equal(m, null);
 });
 
 test('sanitizeMemory rejects a mood that is not on the list', () => {
-  const m = sanitizeMemory({ event_type: 'talked_with', mood: 'root', importance: 5, note: 'x', about: '4242' }, about);
+  const m = sanitizeMemory({ event_type: 'talked_with', mood: 'root', importance: 5, note: 'x' });
   assert.equal(m, null);
 });
 
-test('sanitizeMemory rejects a memory about someone who was not there', () => {
-  const m = sanitizeMemory({ event_type: 'talked_with', mood: 'calm', importance: 5, note: 'x', about: 'owner' }, about);
-  assert.equal(m, null);
+test('the AI is never asked whom a memory is about', () => {
+  assert.equal('about' in memoryTool().input_schema.properties, false);
 });
 
 test('sanitizeMemory clamps importance into 1 to 10', () => {
-  const hi = sanitizeMemory({ event_type: 'talked_with', mood: 'calm', importance: 99, note: 'x', about: '4242' }, about);
-  const lo = sanitizeMemory({ event_type: 'talked_with', mood: 'calm', importance: -3, note: 'x', about: '4242' }, about);
+  const hi = sanitizeMemory({ event_type: 'talked_with', mood: 'calm', importance: 99, note: 'x' });
+  const lo = sanitizeMemory({ event_type: 'talked_with', mood: 'calm', importance: -3, note: 'x' });
   assert.equal(hi.importance, 10);
   assert.equal(lo.importance, 1);
 });
 
 test('sanitizeMemory cuts the note to the maximum length and strips angle brackets', () => {
   const m = sanitizeMemory(
-    { event_type: 'talked_with', mood: 'calm', importance: 5, note: '<b>' + 'n'.repeat(500), about: '4242' },
-    about,
+    { event_type: 'talked_with', mood: 'calm', importance: 5, note: '<b>' + 'n'.repeat(500) },
   );
   assert.equal(m.note.length <= LIMITS.noteMax, true);
   assert.equal(m.note.includes('<'), false);

@@ -21,7 +21,7 @@ function makeWorker(dbName, bindings) {
       const body = await request.json();
       state.calls += 1;
       await new Promise((resolve) => setTimeout(resolve, 20)); // Claude takes a moment
-      return Response.json({ content: [{ type: 'tool_use', name: body.tool_choice.name, input: { say: 'Aye.', action: 'none', target: 'nobody' } }] });
+      return Response.json({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: body.tool_choice.name, input: { say: 'Aye.', action: 'none', target: 'nobody' } }] });
     },
   }));
   return { mf, state };

@@ -24,7 +24,7 @@ before(async () => {
     outboundService: async (request) => {
       const body = await request.json();
       claudeCalls.push(body);
-      return Response.json({ content: [{ type: 'tool_use', name: body.tool_choice.name, input: claudeReply }] });
+      return Response.json({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: body.tool_choice.name, input: claudeReply }] });
     },
   }));
   db = await mf.getD1Database('DB');
@@ -66,6 +66,6 @@ test('with KEEP_CHAT_MEMORY on, a chat memory survives the player leaving and re
   claudeCalls = [];
   claudeReply = { say: 'You again!', action: 'none', target: 'nobody' };
   await post('/npc/message', { ...message, scene: { ...message.scene, gameDay: 9 } });
-  assert.match(claudeCalls[0].messages.at(-1).content, /befriended the stranger/);
+  assert.match(claudeCalls[0].messages.at(-1).content, /The newcomer became my friend\./);
   assert.match(claudeCalls[0].messages.at(-1).content, /polite stranger/);
 });

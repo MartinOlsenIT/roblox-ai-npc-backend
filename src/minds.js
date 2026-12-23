@@ -8,7 +8,9 @@
 // The game walks the steps, then asks for the next thought. If the answer never
 // comes, the game falls back on its own simple routine.
 
-import { MOODS, cleanText, validateId, isInt, isPlainObject } from './lib.js';
+import {
+  MOODS, WEATHERS, cleanText, validateId, isInt, isPlainObject, noTags, namer, memoryLine, toldLines, timeOfDay,
+} from './lib.js';
 import { GODS } from './world.js';
 
 // ---------------------------------------------------------------------------
@@ -16,8 +18,6 @@ import { GODS } from './world.js';
 // ---------------------------------------------------------------------------
 
 export const STEPS = ['stroll', 'work', 'rest', 'talk_to', 'watch', 'go_home', 'hide'];
-
-export const WEATHERS = ['clear', 'fog', 'rain', 'snow', 'storm'];
 
 export const PRAYER_KINDS = [
   'thanks', 'protection', 'healing', 'weather', 'food', 'love', 'courage', 'revenge', 'grief', 'a_sign',
@@ -52,20 +52,23 @@ const SHAKING = new Set([
 
 // How a god may answer, and what the villager remembers of it.
 export const ANSWERS = {
-  granted: { faith: 2, event: 'prayer_answered', mood: 'grateful', note: 'I prayed to {god} for {kind}, and it was given to me.' },
-  sign: { faith: 1, event: 'prayer_answered', mood: 'curious', note: 'I prayed to {god} for {kind}, and I was given a sign.' },
-  spoke: { faith: 2, event: 'prayer_answered', mood: 'loyal', note: 'I prayed to {god} for {kind}, and {god} spoke to me.' },
-  punished: { faith: -1, event: 'punished_by_god', mood: 'afraid', note: 'I prayed to {god} for {kind}, and {god} was angry with me.' },
+  granted: { faith: 2, event: 'prayer_answered', mood: 'grateful', note: '{asked}, and it was given to me.', thanked: '{asked}, and I felt that I was heard.' },
+  sign: { faith: 1, event: 'prayer_answered', mood: 'curious', note: '{asked}, and I was given a sign.' },
+  spoke: { faith: 2, event: 'prayer_answered', mood: 'loyal', note: '{asked}, and {god} spoke to me.' },
+  punished: { faith: -1, event: 'punished_by_god', mood: 'afraid', note: '{asked}, and {god} was angry with me.' },
 };
 
+// "thanks" is the one kind that asks for nothing, so it needs no answer either.
+export const asksForSomething = (kind) => kind !== 'thanks';
+
 const KIND_WORDS = {
-  thanks: 'nothing but to give thanks', protection: 'protection', healing: 'healing', weather: 'better weather',
+  protection: 'protection', healing: 'healing', weather: 'better weather',
   food: 'food', love: 'love', courage: 'courage', revenge: 'revenge', grief: 'comfort in grief', a_sign: 'a sign',
 };
 
 export const MIND_LIMITS = {
   thoughtMax: 140,
-  spokenMax: 140,
+  spokenMax: 160,
   prayerMax: 200,
   stepsMax: 3,
   listMax: 16,             // places or people in one scene
@@ -73,6 +76,7 @@ export const MIND_LIMITS = {
   nearSeconds: 45,         // a villager somebody can see thinks this often
   farSeconds: 180,         // and one nobody can see, this often
   npcCooldownMs: 8000,     // never faster than this, whatever happens
+  freshMs: 15 * 60 * 1000, // an older thought is not "a little while ago" any more
   maxPace: 4,              // how much slower thinking gets when money is short
   perPlayerDaily: 6000,    // thoughts per player per day
   globalDaily: 60000,      // thoughts per day, all players
@@ -80,11 +84,13 @@ export const MIND_LIMITS = {
   faithMax: 10,
   silenceFloor: 3,         // silence alone never breaks a habit completely
   gossipKept: 40,          // rumours one villager can carry
+  toldKept: 20,            // what one villager remembers having told others
   gossipPlain: 3,          // weight of ordinary talk
 };
 
-// The name the AI sees instead of the player's Roblox id.
-export const STRANGER = 'the_stranger';
+// The name the AI sees instead of the player's Roblox id. (Not "the stranger":
+// the game already has a character with that name.)
+export const NEWCOMER = 'the_newcomer';
 
 // ---------------------------------------------------------------------------
 // Checking what the game sends
@@ -159,17 +165,6 @@ export function validateAnswerRequest(body) {
 // What the villager is asked
 // ---------------------------------------------------------------------------
 
-// People of this time have no clock, so the hour becomes words.
-export function timeOfDay(hour) {
-  if (hour < 3) return 'the middle of the night';
-  if (hour < 6) return 'late in the night';
-  if (hour < 9) return 'morning, still dark';
-  if (hour < 15) return 'day, while the sun is up';
-  if (hour < 18) return 'evening, just after dark';
-  if (hour < 22) return 'evening, dark';
-  return 'night';
-}
-
 export function faithWord(level) {
   if (level <= 1) return 'almost none';
   if (level <= 3) return 'thin';
@@ -181,28 +176,27 @@ export function faithWord(level) {
 // May this villager pray now? Once per game day, and again if something
 // shook them. The choice to do it is always the villager's own.
 export function mayPray({ lastPrayerDay, gameDay, sights }) {
-  if (lastPrayerDay === null || lastPrayerDay === undefined || lastPrayerDay < gameDay) return true;
+  if (lastPrayerDay === null || lastPrayerDay === undefined || lastPrayerDay !== gameDay) return true;
   return sights.some((s) => SHAKING.has(s.what));
 }
 
-const noTags = (text) => String(text || '').replace(/[<>]/g, '');
-
-// people: [{ id, name, job, temper }] for villagers. The player shows up only
-// as "the stranger", never as an id.
-export function buildThinkContent({ scene, playerId, people, memories, mind, faith, prayers, canPray }) {
-  const nameOf = (id) => {
-    if (id === playerId || id === 'player') return 'the stranger';
-    if (Object.hasOwn(GODS, id)) return GODS[id];
-    const p = people.find((x) => x.id === id);
-    return p ? p.name : String(id).replace(/_/g, ' ');
-  };
+// people: [{ id, name, job, temper }] for villagers close by. names: every villager
+// in this world, also the absent and the dead, because most talk is about them.
+// The player shows up only as "the newcomer", never as an id.
+export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray }) {
+  const nameOf = namer({ playerId, names: { ...names, ...Object.fromEntries(people.map((p) => [p.id, p.name])) } });
+  const idFor = (id) => (id === playerId ? NEWCOMER : id);
   const inSight = scene.people.map((id) => {
-    if (id === playerId) return `- ${STRANGER}: the stranger, who is not from here`;
+    if (id === playerId) return `- ${NEWCOMER}: the newcomer`;
     const p = people.find((x) => x.id === id);
     if (!p) return null;
-    const about = [p.job, p.temper].filter(Boolean).join(', ');
-    return `- ${id}: ${p.name}${about ? ` (${about})` : ''}`;
+    const about = [noTags(p.job), noTags(p.temper)].filter(Boolean).join(', ');
+    return `- ${id}: ${noTags(p.name)}${about ? ` (${about})` : ''}`;
   }).filter(Boolean);
+  // Whom there is something to say about, besides those who stand here.
+  const talkedAbout = [...new Set([...memories.map((m) => m.about), ...scene.sights.map((s) => s.who)])]
+    .filter((id) => id === playerId || Object.hasOwn(names, id))
+    .filter((id) => !scene.people.includes(id));
 
   const lines = [
     `It is day ${scene.gameDay}, ${timeOfDay(scene.hour)}. The weather: ${scene.weather}.`,
@@ -210,30 +204,31 @@ export function buildThinkContent({ scene, playerId, people, memories, mind, fai
     `Places you can go to: ${scene.places.join(', ') || '(none)'}`,
     'People close enough to talk to:',
     ...(inSight.length ? inSight : ['- (nobody)']),
+    ...(talkedAbout.length ? [`Others you can speak about: ${talkedAbout.map((id) => `${idFor(id)} (${nameOf(id)})`).join(', ')}`] : []),
     '',
     'What just happened:',
     ...(scene.sights.length
-      ? scene.sights.map((s) => `- ${SIGHTS[s.what].replace('{who}', s.who ? nameOf(s.who) : 'someone')}`)
+      ? scene.sights.map((s) => `- ${SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone'))}`)
       : ['- (nothing out of the ordinary)']),
     '',
     'What you remember:',
     '<memories>',
-    ...(memories.length
-      ? memories.map((m) => `- day ${m.gameDay}: ${m.eventType} ${nameOf(m.about)} (felt ${m.mood}, importance ${m.importance}) ${noTags(m.note)}`)
-      : ['- (nothing yet)']),
+    ...(memories.length ? memories.map((m) => memoryLine(m, nameOf)) : ['- (nothing yet)']),
+    ...toldLines(told, nameOf),
+    ...(mind ? [`- a little while ago I felt ${mind.mood} and thought: ${noTags(mind.thought)}`] : []),
     '</memories>',
     '',
   ];
-  if (mind) lines.push(`A moment ago you felt ${mind.mood} and thought: "${noTags(mind.thought)}"`);
   const trust = Object.keys(GODS).filter((g) => faith[g] !== undefined).map((g) => `${GODS[g]}: ${faithWord(faith[g])}`);
   if (trust.length) lines.push(`Your trust in the gods. ${trust.join('. ')}.`);
-  for (const p of prayers) {
+  for (const p of prayers.filter((x) => asksForSomething(x.kind))) {
     lines.push(`On day ${p.gameDay} you prayed to ${GODS[p.god]} for ${KIND_WORDS[p.kind]}, and you have had no answer yet.`);
   }
   lines.push(
     canPray
       ? 'You may pray now, but only if you yourself truly want to. Most moments, people do not.'
       : 'You have prayed today. Do not pray again now.',
+    'What you have already told somebody is old news to them.',
     '',
     'Decide with the npc_think tool what you do for the next little while.',
   );
@@ -249,7 +244,7 @@ export function npcThinkTool() {
     input_schema: {
       type: 'object',
       properties: {
-        thought: text('One short sentence you think but do not say.'),
+        thought: text('One short sentence you think but do not say. Under 120 characters.'),
         mood: { type: 'string', enum: MOODS },
         steps: {
           type: 'array',
@@ -260,9 +255,9 @@ export function npcThinkTool() {
               do: { type: 'string', enum: STEPS },
               at: text('One of the places you can go to, or "here".'),
               with: text('For talk_to: the id of one person close enough to talk to. Otherwise "nobody".'),
-              say: text('Words you speak aloud, one short sentence, or "" for silence.'),
-              reply: text('For talk_to with a villager: what they answer, in their own manner. Otherwise "".'),
-              about: text('For talk_to: the id of the person you speak about, or "nobody".'),
+              say: text('Words you speak aloud, one short sentence under 140 characters, or "" for silence.'),
+              reply: text('For talk_to with a villager: what they answer, in their own manner, under 140 characters. Otherwise "".'),
+              about: text('For talk_to: the id of the person your words are about, or "nobody".'),
             },
             required: ['do', 'at', 'with', 'say', 'reply', 'about'],
             additionalProperties: false,
@@ -270,7 +265,7 @@ export function npcThinkTool() {
         },
         pray_to: { type: 'string', enum: ['nobody', ...Object.keys(GODS)] },
         pray_for: { type: 'string', enum: ['nothing', ...PRAYER_KINDS] },
-        prayer: text('The words of your prayer, in your own voice, or "" if you do not pray.'),
+        prayer: text('The words of your prayer, in your own voice, under 180 characters, or "" if you do not pray.'),
       },
       required: ['thought', 'mood', 'steps', 'pray_to', 'pray_for', 'prayer'],
       additionalProperties: false,
@@ -291,17 +286,23 @@ export function cutAtWord(value, max) {
   return (space > max / 2 ? head.slice(0, space) : head) + '...';
 }
 
-// The AI writes "the_stranger"; the game gets the real id back.
-export function sanitizeThought(input, { scene, playerId, listeners, canPray }) {
+// Words said aloud: never an id, always a name.
+const spoken = (text) => cutAtWord(
+  typeof text === 'string' ? text.replace(/\bvillager_/g, '').replace(/\bthe_newcomer\b/g, 'the newcomer') : '', MIND_LIMITS.spokenMax,
+);
+
+// The AI writes "the_newcomer"; the game gets the real id back. "listeners" are
+// the villagers close by, "known" every villager one can speak about.
+export function sanitizeThought(input, { scene, playerId, listeners, known = listeners, canPray }) {
   if (!isPlainObject(input)) return null;
-  const real = (id) => (id === STRANGER ? playerId : id);
+  const real = (id) => (typeof id === 'string' && /^the[ _]newcomer$/i.test(id) ? playerId : id);
   const steps = [];
 
   for (const raw of Array.isArray(input.steps) ? input.steps : []) {
     if (steps.length >= MIND_LIMITS.stepsMax) break;
     if (!isPlainObject(raw) || !STEPS.includes(raw.do)) continue;
     const at = scene.places.includes(raw.at) ? raw.at : null;
-    const say = cutAtWord(raw.say, MIND_LIMITS.spokenMax);
+    const say = spoken(raw.say);
 
     if (raw.do !== 'talk_to') {
       steps.push({ do: raw.do, at, with: null, say, reply: '', about: null });
@@ -319,8 +320,8 @@ export function sanitizeThought(input, { scene, playerId, listeners, canPray }) 
       with: partner,
       say,
       // Nobody but the player decides what the player answers.
-      reply: villager ? cutAtWord(raw.reply, MIND_LIMITS.spokenMax) : '',
-      about: about !== partner && (about === playerId || listeners.includes(about)) ? about : null,
+      reply: villager ? spoken(raw.reply) : '',
+      about: about !== partner && (about === playerId || known.includes(about)) ? about : null,
     });
   }
   if (steps.length === 0) steps.push({ do: 'stroll', at: null, with: null, say: '', reply: '', about: null });
@@ -355,12 +356,15 @@ export function gossipWeight(about, speakerMemories) {
 // Prayers
 // ---------------------------------------------------------------------------
 
+const asked = ({ god, kind }) => (asksForSomething(kind) ? `I prayed to ${GODS[god]} for ${KIND_WORDS[kind]}` : `I gave thanks to ${GODS[god]}`);
+
 export function answerNote(answer, { god, kind }) {
-  return ANSWERS[answer].note.replaceAll('{god}', GODS[god]).replace('{kind}', KIND_WORDS[kind]);
+  const { note, thanked } = ANSWERS[answer];
+  return (asksForSomething(kind) ? note : thanked || note).replace('{asked}', asked({ god, kind })).replaceAll('{god}', GODS[god]);
 }
 
 export function silenceNote({ god, kind }) {
-  return `I prayed to ${GODS[god]} for ${KIND_WORDS[kind]}, and heard nothing.`;
+  return `${asked({ god, kind })}, and heard nothing.`;
 }
 
 export const clampFaith = (level) => Math.max(0, Math.min(MIND_LIMITS.faithMax, level));
@@ -371,8 +375,8 @@ export const clampFaith = (level) => Math.max(0, Math.min(MIND_LIMITS.faithMax, 
 // ---------------------------------------------------------------------------
 
 // Dollars per million tokens is the same number as millionths of a dollar per
-// token. These are the prices of Claude Haiku 5.5 for prompts below 100,000
-// tokens. If the model in wrangler.jsonc is changed, change these too.
+// token. These are the prices of the model named in wrangler.jsonc, for prompts
+// below 100,000 tokens. If the model is changed, change these too.
 export const PRICES = { input: 0.10, cacheWrite: 0.125, cacheRead: 0.01, output: 0.50 };
 
 export function costMicroUsd(usage, prices = PRICES) {
@@ -400,6 +404,13 @@ export function budgetPace({ spentMicro, budgetUsd, dayOfMonth, daysInMonth }) {
   if (spentMicro <= planned || planned >= forThinking) return { ok: true, pace: 1 };
   const over = (spentMicro - planned) / (forThinking - planned);
   return { ok: true, pace: Math.min(MIND_LIMITS.maxPace, 1 + over * (MIND_LIMITS.maxPace - 1)) };
+}
+
+// One player who has had villagers thinking for many hours today slows down
+// before anybody else does, so an idle account cannot eat everybody's share.
+export function playerPace(thoughtsToday) {
+  if (thoughtsToday > 4000) return 4;
+  return thoughtsToday > 2000 ? 2 : 1;
 }
 
 export function nextThinkIn(near, pace) {

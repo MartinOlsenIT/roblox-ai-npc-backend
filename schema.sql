@@ -85,16 +85,20 @@ CREATE TABLE IF NOT EXISTS minds (
 
 -- Gossip on its way. A villager has decided to tell somebody something, but the
 -- listener only knows it once the game says the words were spoken. If the
--- speaker is stopped before that, nobody hears it.
+-- speaker is stopped before that, nobody hears it. Told ones are kept for a while,
+-- so that the speaker does not tell the same person the same news again.
 CREATE TABLE IF NOT EXISTS tellings (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id  TEXT NOT NULL,
   speaker     TEXT NOT NULL,
   listener    TEXT NOT NULL,
   about       TEXT NOT NULL,
-  note        TEXT NOT NULL,
+  note        TEXT NOT NULL,           -- what the listener will remember
+  say         TEXT NOT NULL,           -- the words themselves
+  reply       TEXT NOT NULL DEFAULT '',
   importance  INTEGER NOT NULL,
-  created_at  INTEGER NOT NULL
+  created_at  INTEGER NOT NULL,
+  told_on     INTEGER                  -- the game day it was spoken, empty until then
 );
 CREATE INDEX IF NOT EXISTS tellings_by_speaker ON tellings (session_id, speaker);
 

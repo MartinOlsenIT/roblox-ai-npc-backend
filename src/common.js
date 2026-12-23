@@ -33,7 +33,7 @@ export async function badRequest(env, path, error, body) {
 
 export function loadNpc(env, sessionId, npcId) {
   return env.DB.prepare(
-    `SELECT n.name, n.kind, n.core, s.player_id FROM npcs n
+    `SELECT n.name, n.kind, n.core, s.player_id, s.ended_at FROM npcs n
      JOIN sessions s ON s.id = n.session_id
      WHERE n.session_id = ? AND n.npc_id = ?`,
   ).bind(sessionId, npcId).first();
@@ -119,6 +119,11 @@ export async function reserveCall(env, playerId) {
   return { ok: false, reason: verdict.ok ? 'cooldown' : verdict.reason };
 }
 
+// Puts a row in only while the player is still here. Claude can take seconds to
+// answer; if the player has left meanwhile, everything of theirs is already
+// wiped, and nothing may be written back. Bind the session id last.
+export const WHILE_HERE = 'WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ? AND ended_at IS NULL)';
+
 export function securityInsert(env, kind, detail, sessionId, playerId) {
   return env.DB.prepare('INSERT INTO security_log (at, kind, detail, session_id, player_id) VALUES (?, ?, ?, ?, ?)').bind(
     Date.now(), kind, String(detail).slice(0, 200),
@@ -137,9 +142,10 @@ export async function logSecurity(env, kind, detail, sessionId, playerId) {
 
 // Takes one use of an allowance, if any is left: "at most `daily` a day, and at
 // least `cooldownMs` between two". Checked and counted in one statement, so two
-// requests at the same moment can never both take the last one.
+// requests at the same moment can never both take the last one. Returns how many
+// are used today, or 0 if there was none left to take.
 export async function takeAllowance(env, key, { daily, cooldownMs = 0 }) {
-  if (!(daily > 0)) return false;
+  if (!(daily > 0)) return 0;
   const row = await env.DB.prepare(
     `INSERT INTO rate_limits (key, last_at, day, count) VALUES (?, ?, ?, 1)
      ON CONFLICT(key) DO UPDATE SET
@@ -148,7 +154,7 @@ export async function takeAllowance(env, key, { daily, cooldownMs = 0 }) {
      WHERE excluded.last_at - last_at >= ? AND (day <> excluded.day OR count < ?)
      RETURNING count`,
   ).bind(key, Date.now(), todayUtc(), cooldownMs, daily).first();
-  return row !== null;
+  return row === null ? 0 : row.count;
 }
 
 // Asks Claude to answer as one character with one of the tools. Returns what it
@@ -163,8 +169,21 @@ export async function askCharacter(env, { npc, messages, tool, maxTokens, purpos
     tools: TOOLS,
     tool_choice: { type: 'tool', name: tool },
   });
-  if (response) await recordSpend(env, purpose, costMicroUsd(response.usage));
+  if (!response) return null;
+  await recordSpend(env, purpose, costMicroUsd(response.usage));
+  // An answer that was cut off or refused can still look like a whole one.
+  if (response.stop_reason !== 'tool_use') {
+    console.error('claude stopped early', purpose, response.stop_reason);
+    return null;
+  }
   return readToolInput(response, tool);
+}
+
+// True once the whole month's money is spent. Thinking stops earlier than this
+// (see budgetPace in minds.js), so talking is the last thing to go.
+export async function monthIsSpent(env) {
+  const { spentMicro, budgetUsd } = await spendThisMonth(env);
+  return spentMicro >= budgetUsd * 1e6;
 }
 
 // What this calendar month has cost so far, against the budget.
