@@ -29,8 +29,9 @@ export const SIGHTS = {
   saw_feeding: 'You saw {who} drink blood from the throat of a living person.',
   saw_killing: 'You saw {who} kill somebody.',
   saw_power: 'You saw {who} do something no human can do.',
-  found_body: 'You found a dead body, white and empty of blood.',
-  heard_scream: 'You heard a scream in the dark.',
+  found_body: 'You found {who} lying dead.',
+  found_drained: 'You found {who} lying dead, white and without a drop of blood.',
+  heard_scream: 'You heard a scream.',
   was_bitten: '{who} bit you and drank from you, and you live.',
   was_hurt: '{who} hurt you.',
   was_helped: '{who} helped you.',
@@ -40,6 +41,7 @@ export const SIGHTS = {
   sunrise: 'The sun is coming up.',
   storm_broke: 'A storm broke over the valley.',
   lightning: 'Lightning struck close by.',
+  blood_moon: 'The moon has turned red as blood.',
   saw_god: 'You saw a god with your own eyes: {who}.',
   sign_from_god: 'You were given a sign that can only have come from {who}.',
   feast: 'There is a feast in the longhouse.',
@@ -47,7 +49,7 @@ export const SIGHTS = {
 
 // Sights big enough that somebody may pray again though they prayed today.
 const SHAKING = new Set([
-  'saw_feeding', 'saw_killing', 'found_body', 'was_bitten', 'saw_god', 'sign_from_god', 'lightning',
+  'saw_feeding', 'saw_killing', 'found_body', 'found_drained', 'was_bitten', 'saw_god', 'sign_from_god', 'lightning',
 ]);
 
 // How a god may answer, and what the villager remembers of it.

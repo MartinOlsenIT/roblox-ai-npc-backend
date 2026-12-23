@@ -163,7 +163,7 @@ export async function handleThink(env, body, path) {
     env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(stamp, sessionId),
   ];
 
-  const spoken = thought.steps.filter((s) => s.do === 'talk_to' && s.with !== playerId);
+  const spoken = thought.steps.filter((s) => s.do === 'talk_to');
   for (const step of spoken) {
     writes.push(env.DB.prepare(
       `INSERT INTO tellings (session_id, speaker, listener, about, note, say, reply, importance, created_at)
@@ -235,6 +235,11 @@ export async function handleTold(env, body, path) {
   if (!telling) return json({ heard: false });
 
   const { speaker, listener } = telling;
+  if (listener === playerId) {
+    // Said to the player, who remembers without help. The villager remembers having said it.
+    const mark = await env.DB.prepare('UPDATE tellings SET told_on = ? WHERE id = ? AND told_on IS NULL').bind(gameDay, tellId).run();
+    return json({ heard: mark.meta.changes > 0 });
+  }
   const results = await env.DB.batch([
     // The same words on the same day do not make a second memory.
     env.DB.prepare(

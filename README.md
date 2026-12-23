@@ -120,11 +120,12 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 `give`, `refuse`, `safety_break`. `target` is always one of the ids you sent in
 `scene.targets`, or `null`.
 
-In `scene` the game may also send `hour` (0 to 23) and `weather` (`clear`, `fog`,
-`rain`, `snow`, `storm`), so the character knows if it is dark. `speaker` says who
-is talking: `self` (the player, also when it is left out), `wanderer` (Odin in
-disguise), `odin`, `thor` or `freyja`. A talk with a god is a talk of its own and
-is remembered as one.
+In `scene` the game may also send `hour` (0 to 23) and `weather` (`clear`, `cloudy`,
+`fog`, `rain`, `snow`, `storm`), so the character knows if it is dark. `speaker` says
+who is talking: `self` (the player, also when it is left out), `wanderer` (Odin in
+disguise), `odin`, `thor` or `freyja`, or `odin_voice`, `thor_voice` or `freyja_voice`
+when a god answers a prayer from afar and nobody is seen. A talk with a god is a talk
+of its own and is remembered as one.
 
 Admin endpoints are `GET` with the header `Authorization: Bearer <ADMIN_TOKEN>`.
 They only read. The dashboard will use them.

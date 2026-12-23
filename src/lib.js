@@ -27,7 +27,10 @@ export const TALK_EVENT_TYPES = [
 export const EVENT_TYPES = [
   ...TALK_EVENT_TYPES,
   'saw_god', 'blessed_by_god', 'punished_by_god', 'prayer_answered', 'prayer_unanswered', 'heard_from',
+  'saw_power', 'found_body', 'went_missing',
 ];
+
+const voiceOf = (god) => `Nobody stands before you. ${god}, to whom you prayed, speaks inside your head. You are sure that it is ${god}, and you are on your knees.`;
 
 // Who is speaking to the character. "self" is the player's own character. The
 // others keep a god's visit apart from the player in the character's memory.
@@ -41,6 +44,10 @@ export const SPEAKERS = {
   odin: { about: 'odin', line: 'The one speaking to you is Odin himself, in his own shape. You can see that this is no human.' },
   thor: { about: 'thor', line: 'The one speaking to you is Thor himself, in his own shape. You can see that this is no human.' },
   freyja: { about: 'freyja', line: 'The one speaking to you is Freyja herself, in her own shape. You can see that this is no human.' },
+  // A god who answers a prayer from afar.
+  odin_voice: { about: 'odin', line: voiceOf('Odin') },
+  thor_voice: { about: 'thor', line: voiceOf('Thor') },
+  freyja_voice: { about: 'freyja', line: voiceOf('Freyja') },
 };
 
 export const MOODS = [
@@ -50,7 +57,7 @@ export const MOODS = [
 
 export const NPC_KINDS = ['vampire', 'mortal'];
 
-export const WEATHERS = ['clear', 'fog', 'rain', 'snow', 'storm'];
+export const WEATHERS = ['clear', 'cloudy', 'fog', 'rain', 'snow', 'storm'];
 
 export const LIMITS = {
   messageMax: 300,    // longest thing a player may say, in characters
@@ -361,6 +368,7 @@ const EVENT_WORDS = {
   insulted_by: '{who} insulted me.', gift_from: '{who} gave me a gift.', promise_from: '{who} made me a promise.',
   saw_god: 'I saw {who} with my own eyes.', blessed_by_god: '{who} was good to me.', punished_by_god: '{who} was angry with me.',
   prayer_answered: '', prayer_unanswered: '', heard_from: 'Village talk about {who}.',
+  saw_power: 'I saw {who} do what no human can do.', found_body: 'I found {who} dead.', went_missing: '{who} was gone one morning.',
 };
 
 export function memoryLine(m, nameOf) {

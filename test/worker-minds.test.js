@@ -530,3 +530,49 @@ test('chat left behind by a crashed game server is gone a day later', async () =
   await post('/npc/register', { ...villager('Frode', { job: 'smith' }), sessionId: 's_9', playerId: '9' });
   assert.equal((await rows('SELECT * FROM turns')).length, 0);
 });
+
+test('what is said to the player is remembered as said, but makes no memory of its own', async () => {
+  answer = tells({ with: 'the_newcomer', say: 'Go home before dark.', reply: 'x', about: 'nobody' });
+  const step = (await think()).body.steps[0];
+  assert.equal(step.with, '4242');
+  assert.equal(step.reply, '');
+  assert.ok(Number.isInteger(step.tellId));
+  answer = thinks();
+  await think();   // the new plan came before the words were spoken
+  assert.equal(/Go home before dark/.test(prompt()), false);
+
+  answer = tells({ with: 'the_newcomer', say: 'Go home before dark.', about: 'nobody' });
+  const { tellId } = (await think()).body.steps[0];
+  assert.deepEqual((await post('/npc/told', { ...me, tellId, gameDay: 3 })).body, { heard: true });
+  assert.deepEqual((await post('/npc/told', { ...me, tellId, gameDay: 3 })).body, { heard: false });
+  assert.equal((await rows('SELECT * FROM memories')).length, 0);
+  answer = { ...thinks(), npc_act: { say: 'You again.', action: 'none', target: 'nobody' } };
+  await think();
+  assert.match(prompt(), /I told the newcomer: "Go home before dark\."/);
+  await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'Hello', scene: { place: 'well', targets: ['player'], gameDay: 3 } });
+  assert.match(prompt(), /I told the newcomer: "Go home before dark\."/);
+});
+
+test('a god who speaks from afar is a voice, and is remembered as that god', async () => {
+  answer = { npc_act: { say: 'I hear you!', action: 'none', target: 'nobody' }, write_memory: { event_type: 'talked_with', mood: 'loyal', importance: 9, note: 'He spoke to me.' } };
+  const r = await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'I heard you.', speaker: 'thor_voice', scene: { place: 'home', targets: ['player'], gameDay: 3, hour: 22, weather: 'cloudy' } });
+  assert.equal(r.status, 200);
+  assert.match(prompt(), /Nobody stands before you\. Thor, to whom you prayed, speaks inside your head/);
+  await post('/npc/end-conversation', { ...me, npcId: 'villager_Ketil', gameDay: 3 });
+  const kept = await rows('SELECT about FROM memories');
+  assert.deepEqual(kept.map((m) => m.about), ['thor']);
+});
+
+test('the dead, the red moon and a cloudy sky are things a villager can be told of', async () => {
+  const r = await think({}, { weather: 'cloudy', sights: [{ what: 'found_drained', who: 'villager_Gorm' }, { what: 'blood_moon' }, { what: 'found_body' }] });
+  assert.equal(r.status, 200);
+  assert.match(prompt(), /You found Gorm lying dead, white and without a drop of blood\./);
+  assert.match(prompt(), /You found someone lying dead\./);
+  assert.match(prompt(), /The moon has turned red as blood\./);
+  for (const [eventType, words] of [['saw_power', 'I saw the newcomer do what no human can do.'], ['found_body', 'I found Gorm dead.'], ['went_missing', 'Gorm was gone one morning.']]) {
+    const about = eventType === 'saw_power' ? '4242' : 'villager_Gorm';
+    assert.equal((await post('/npc/event', { sessionId: 's_4242', npcId: 'villager_Ketil', eventType, about, importance: 8, gameDay: 3 })).status, 200);
+    await think();
+    assert.ok(prompt().includes(words), words);
+  }
+});
