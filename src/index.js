@@ -274,8 +274,12 @@ async function handleEndConversation(env, body, path) {
 
   // Taking the talk and wiping it is one statement: the raw chat is gone whatever
   // happens next, and asking twice does not make two memories.
-  const taken = await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ? RETURNING id, role, text')
-    .bind(sessionId, npcId).all();
+  // Whom it was with is read in the same step, so that somebody who begins to speak
+  // right after does not get the memory of it.
+  const [talk, taken] = await env.DB.batch([
+    env.DB.prepare('SELECT speaker FROM talks WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
+    env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ? RETURNING id, role, text').bind(sessionId, npcId),
+  ]);
   const turns = taken.results.sort((a, b) => a.id - b.id);
   if (turns.length === 0) return json({ saved: false });
 
@@ -289,8 +293,7 @@ async function handleEndConversation(env, body, path) {
     .join('\n');
 
   // Whom was the talk with? The backend knows; the AI does not get to decide.
-  const talk = await env.DB.prepare('SELECT speaker FROM talks WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).first();
-  const speaker = SPEAKERS[talk ? talk.speaker : 'self'] || SPEAKERS.self;
+  const speaker = SPEAKERS[talk.results.length ? talk.results[0].speaker : 'self'] || SPEAKERS.self;
 
   const input = await askCharacter(env, {
     npc,

@@ -576,3 +576,17 @@ test('the dead, the red moon and a cloudy sky are things a villager can be told 
     assert.ok(prompt().includes(words), words);
   }
 });
+
+test('a god who begins to speak just as the talk with the player ends does not get its memory', async () => {
+  const say = (message, speaker) => post('/npc/message', { ...me, npcId: 'villager_Ketil', message, speaker, scene: { place: 'well', targets: ['player'], gameDay: 3 } });
+  answer = { npc_act: { say: 'Aye.', action: 'none', target: 'nobody' }, write_memory: { event_type: 'talked_with', mood: 'calm', importance: 5, note: 'We spoke of nets.' } };
+  await say('My name is Bjarni.', 'self');
+  // The god's words arrive the moment the old talk has been taken away.
+  await db.prepare("CREATE TRIGGER thor_speaks AFTER DELETE ON turns BEGIN UPDATE talks SET speaker = 'thor'; END").run();
+  try {
+    await post('/npc/end-conversation', { ...me, npcId: 'villager_Ketil', gameDay: 3 });
+  } finally {
+    await db.prepare('DROP TRIGGER thor_speaks').run();
+  }
+  assert.deepEqual(await rows('SELECT about FROM memories'), [{ about: '4242' }]);
+});
