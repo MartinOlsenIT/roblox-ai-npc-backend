@@ -250,6 +250,32 @@ function NpcBrain.recordEvent(player: Player, npcId: string, eventType: string, 
 	})
 end
 
+-- The world's own memory (2026-12-24): news that every villager hears of, and how far the story has come. No AI call is made for
+-- these. The lines are the GAME's own sentences: never what a player typed or an AI said.
+-- ev: kind, title, text, place, weight (1-10), far, gameDay. Returns the news's id, or nil and the answer's number.
+function NpcBrain.worldEvent(player: Player, ev: { [string]: any }): (number?, number)
+	local data, status = post("/world/event", {
+		sessionId = sessionIdFor(player), playerId = tostring(player.UserId),
+		kind = ev.kind, title = ev.title, text = ev.text, place = ev.place or "", weight = ev.weight, far = ev.far == true, gameDay = ev.gameDay,
+	}, true)
+	return if data and status == 200 and type(data.id) == "number" then data.id else nil, status
+end
+
+-- A checkpoint of the story is reached. knows: what that changes for the villagers ("" = nothing). Sending one again changes nothing.
+function NpcBrain.story(player: Player, checkpoint: string, title: string, knows: string, gameDay: number): (boolean, number)
+	local data, status = post("/world/story", {
+		sessionId = sessionIdFor(player), playerId = tostring(player.UserId),
+		checkpoint = checkpoint, title = title, knows = knows, gameDay = gameDay,
+	}, true)
+	return data ~= nil and status == 200 and data.ok == true, status
+end
+
+-- Everything this world remembers: events (newest first) and story (in the order reached). Nil: not reached, or no such world yet.
+function NpcBrain.history(player: Player): ({ [string]: any }?, number)
+	local data, status = post("/world/history", { sessionId = sessionIdFor(player), playerId = tostring(player.UserId) }, true)
+	return if data and status == 200 and type(data.events) == "table" and type(data.story) == "table" then data else nil, status
+end
+
 Players.PlayerRemoving:Connect(function(player: Player)
 	lastMessageAt[player.UserId] = nil
 	post("/session/end", {
