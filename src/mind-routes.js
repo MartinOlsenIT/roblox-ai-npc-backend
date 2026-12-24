@@ -59,7 +59,8 @@ const sessionOver = () => json({ error: 'session_over' }, 409);
 export async function handleThink(env, body, path) {
   const checked = validateThinkRequest(body);
   if (!checked.ok) return badRequest(env, path, checked.error, body);
-  const { sessionId, playerId, npcId, scene } = checked.value;
+  const { sessionId, playerId, npcId } = checked.value;
+  let { scene } = checked.value;
 
   const npc = await loadNpc(env, sessionId, npcId);
   if (!npc) return json({ error: 'npc_not_found' }, 404);
@@ -90,7 +91,7 @@ export async function handleThink(env, body, path) {
   if (!(await takeAllowance(env, 'think_global', { daily: limits.thinkGlobalDaily }))) return slower('global_daily', 3600);
   const pace = Math.max(budget.pace, playerPace(mine));
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -106,7 +107,19 @@ export async function handleThink(env, body, path) {
       `SELECT listener, say, reply FROM tellings
        WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?`,
     ).bind(sessionId, npcId, TOLD_IN_A_THOUGHT),
+    // When did this one last speak with the newcomer: words of their own that were said, or a talk that is over.
+    env.DB.prepare(
+      `SELECT MAX(
+         COALESCE((SELECT MAX(created_at) FROM tellings WHERE session_id = ? AND speaker = ? AND listener = ? AND told_on IS NOT NULL), 0),
+         COALESCE((SELECT MAX(created_at) FROM memories WHERE session_id = ? AND npc_id = ? AND about = ? AND source = 'chat'), 0)
+       ) AS at`,
+    ).bind(sessionId, npcId, playerId, sessionId, npcId, playerId),
   ])).map((r) => r.results);
+
+  // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
+  if (scene.people.includes(playerId) && Date.now() - spoke[0].at < MIND_LIMITS.againMs) {
+    scene = { ...scene, people: scene.people.filter((id) => id !== playerId), sees: [...scene.sees, playerId] };
+  }
 
   await closeOldPrayers(env, sessionId, npcId, prayerRows, scene.gameDay);
 

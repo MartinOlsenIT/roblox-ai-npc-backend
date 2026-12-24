@@ -171,6 +171,12 @@ somebody, and when somebody walks into the villager. Any of them may be empty. T
 sights `greeted_unanswered`, `bumped_by` and `bumped_into` tell the villager afterwards
 what came of it.
 
+`scene.people` are those close enough to walk over and talk to. `scene.sees` (may be
+left out) are those in sight whom the villager does not go over to just now: they can
+be hailed and watched, never walked up to. The game uses it to space out how often
+somebody comes over to the player. The backend has a rule of its own on top: a
+villager who has spoken with the player in the last ten minutes only sees them.
+
 - **Everyone thinks, always.** A villager somebody can see gets a new thought every
   45 seconds, one nobody can see every 3 minutes. The game asks again after
   `nextThinkIn` seconds. Until the answer comes, and whenever there is none, the

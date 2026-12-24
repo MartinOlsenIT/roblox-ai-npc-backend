@@ -83,6 +83,7 @@ export const MIND_LIMITS = {
   farSeconds: 180,         // and one nobody can see, this often
   npcCooldownMs: 8000,     // never faster than this, whatever happens
   freshMs: 15 * 60 * 1000, // an older thought is not "a little while ago" any more
+  againMs: 10 * 60 * 1000, // who has spoken with the newcomer does not walk over to them again for this long
   maxPace: 4,              // how much slower thinking gets when money is short
   perPlayerDaily: 6000,    // thoughts per player per day
   globalDaily: 60000,      // thoughts per day, all players
@@ -120,6 +121,9 @@ export function validateThinkRequest(body) {
   const weather = scene.weather === undefined ? 'clear' : scene.weather;
   if (!WEATHERS.includes(weather)) return fail('bad weather');
   if (scene.near !== undefined && typeof scene.near !== 'boolean') return fail('bad near');
+  // Those one can see but does not go over to just now (the game decides: too soon, too many have been already).
+  const sees = scene.sees === undefined ? [] : scene.sees;
+  if (!idList(sees)) return fail('bad sees');
 
   const sights = scene.sights === undefined ? [] : scene.sights;
   if (!Array.isArray(sights) || sights.length > MIND_LIMITS.sightsMax) return fail('bad sights');
@@ -136,6 +140,7 @@ export function validateThinkRequest(body) {
         place: scene.place,
         places: [...new Set(scene.places)],
         people: [...new Set(scene.people)].filter((id) => id !== npcId),
+        sees: [...new Set(sees)].filter((id) => id !== npcId && !scene.people.includes(id)),
         gameDay: scene.gameDay,
         hour: scene.hour,
         weather,
@@ -204,12 +209,14 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
     .filter((id) => id === playerId || Object.hasOwn(names, id))
     .filter((id) => !scene.people.includes(id));
 
+  const sees = (scene.sees || []).filter((id) => id === playerId || Object.hasOwn(names, id));
   const lines = [
     `It is day ${scene.gameDay}, ${timeOfDay(scene.hour)}. The weather: ${scene.weather}.`,
     `You are at: ${scene.place}.`,
     `Places you can go to: ${scene.places.join(', ') || '(none)'}`,
     'People close enough to talk to:',
     ...(inSight.length ? inSight : ['- (nobody)']),
+    ...(sees.length ? ['In sight, but you do not go over to them now:', ...sees.map((id) => `- ${idFor(id)}: ${nameOf(id)}`)] : []),
     ...(talkedAbout.length ? [`Others you can speak about: ${talkedAbout.map((id) => `${idFor(id)} (${nameOf(id)})`).join(', ')}`] : []),
     '',
     'What just happened:',
@@ -240,6 +247,7 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
       'The newcomer is close by. A word in passing (hail) is enough most times. Walk over and talk to them (talk_to) ' +
       'only when you have something real to say to them, and not again when you just have.',
     ] : []),
+    ...(sees.includes(playerId) ? ['A word in passing (hail) is all you have for the newcomer now.'] : []),
     '',
     'Decide with the npc_think tool what you do for the next little while.',
   );
@@ -324,6 +332,11 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
     }
     // Talking needs somebody who is really there, and something to say.
     const partner = real(raw.with);
+    // They wanted to go over to somebody they are not to go over to now: they stand and look.
+    if ((scene.sees || []).includes(partner) && !steps.some((s) => s.do === 'watch')) {
+      steps.push({ do: 'watch', at: null, with: null, say: '', reply: '', about: null });
+      continue;
+    }
     if (!scene.people.includes(partner) || say === '') continue;
     const villager = listeners.includes(partner);
     if (!villager && partner !== playerId) continue;

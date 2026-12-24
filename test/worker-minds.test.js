@@ -500,6 +500,49 @@ test('a villager knows of a greeting that got no answer and of a bump', async ()
   assert.match(prompt(), /- You walked straight into Aud\./);
 });
 
+const toNewcomer = (over = {}) => tells({ with: 'the_newcomer', say: 'You are new here.', reply: '', about: 'nobody', ...over });
+
+test('somebody in sight whom one does not go over to can be hailed, never walked up to', async () => {
+  answer = toNewcomer();
+  const r = await think({}, { people: ['villager_Aud'], sees: ['4242'] });
+  assert.match(prompt(), /People close enough to talk to:\n- villager_Aud: Aud[^\n]*\nIn sight, but you do not go over to them now:\n- the_newcomer: the newcomer\n/);
+  assert.match(prompt(), /A word in passing \(hail\) is all you have for the newcomer now\./);
+  // They wanted to go over all the same: they stand and look instead.
+  assert.deepEqual(r.body.steps, [{ do: 'watch', at: null, with: null, say: '', reply: '', about: null }]);
+  assert.equal((await rows('SELECT * FROM tellings')).length, 0);
+  // Whoever is close enough to talk to is not also only "in sight".
+  await think({}, { people: ['villager_Aud', '4242'], sees: ['4242', 'villager_Aud'] });
+  assert.equal(/In sight, but/.test(prompt()), false);
+  assert.equal((await think({}, { sees: 'everyone' })).status, 400);
+  assert.equal((await think({}, { sees: ['not an id'] })).status, 400);
+});
+
+test('a villager who has just spoken to the newcomer does not walk over to them again for a while', async () => {
+  answer = toNewcomer();
+  const first = await think();
+  assert.equal(first.body.steps[0].do, 'talk_to');
+  await post('/npc/told', { ...me, tellId: first.body.steps[0].tellId, gameDay: 3 });
+  const again = await think();
+  assert.match(prompt(), /In sight, but you do not go over to them now:\n- the_newcomer: the newcomer\n/);
+  assert.equal(/People close enough to talk to:\n- the_newcomer/.test(prompt()), false);
+  assert.deepEqual(again.body.steps.map((x) => x.do), ['watch']);
+  // Aud has not spoken to the newcomer: she may.
+  assert.equal((await think({ npcId: 'villager_Aud' }, { people: ['villager_Ketil', '4242'] })).body.steps[0].do, 'talk_to');
+  // Much later Ketil may too.
+  await db.prepare('UPDATE tellings SET created_at = created_at - 11 * 60 * 1000').run();
+  assert.equal((await think()).body.steps[0].do, 'talk_to');
+});
+
+test('nor does one who has just had a talk with the newcomer', async () => {
+  answer = { npc_act: { say: 'Aye.', action: 'none', target: 'nobody' }, write_memory: { event_type: 'talked_with', mood: 'calm', importance: 2, note: 'We spoke of the cold.' } };
+  await talkTo('Ketil', 'Cold tonight.');
+  await post('/npc/end-conversation', { ...me, npcId: 'villager_Ketil', gameDay: 3 });
+  answer = toNewcomer();
+  assert.deepEqual((await think()).body.steps.map((x) => x.do), ['watch']);
+  await db.prepare('UPDATE memories SET created_at = created_at - 11 * 60 * 1000').run();
+  assert.equal((await think()).body.steps[0].do, 'talk_to');
+});
+
 test('a talk the villager began knows what the villager said first, all the way to the memory', async () => {
   answer = { npc_act: { say: 'Cold enough to crack stone.', action: 'none', target: 'nobody' }, write_memory: { event_type: 'talked_with', mood: 'calm', importance: 2, note: 'We spoke.' } };
   assert.equal((await talkTo('Aud', 'Evening to you too.', { said: 'Evening, <stranger>. *nods*' })).status, 200);
