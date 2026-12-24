@@ -20,6 +20,8 @@ import {
   answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord,
 } from './minds.js';
 import { GODS } from './world.js';
+import { worldStatements, toNews, toStory } from './world-routes.js';
+import { worldLines, shakenByNews } from './news.js';
 
 const MEMORIES_IN_A_THOUGHT = 5;
 const PRAYERS_IN_A_THOUGHT = 2;
@@ -91,7 +93,7 @@ export async function handleThink(env, body, path) {
   if (!(await takeAllowance(env, 'think_global', { daily: limits.thinkGlobalDaily }))) return slower('global_daily', 3600);
   const pace = Math.max(budget.pace, playerPace(mine));
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -114,6 +116,7 @@ export async function handleThink(env, body, path) {
          COALESCE((SELECT MAX(created_at) FROM memories WHERE session_id = ? AND npc_id = ? AND about = ? AND source = 'chat'), 0)
        ) AS at`,
     ).bind(sessionId, npcId, playerId, sessionId, npcId, playerId),
+    ...worldStatements(env, sessionId),
   ])).map((r) => r.results);
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
@@ -124,6 +127,7 @@ export async function handleThink(env, body, path) {
 
   await closeOldPrayers(env, sessionId, npcId, prayerRows, scene.gameDay);
 
+  const news = newsRows.map(toNews);
   const allMemories = memoryRows.map(toMemory);
   const names = Object.fromEntries(npcRows.map((r) => [r.npc_id, r.name]));
   const people = npcRows.filter((r) => scene.people.includes(r.npc_id)).map((r) => {
@@ -132,6 +136,7 @@ export async function handleThink(env, body, path) {
   });
   const canPray = mayPray({
     lastPrayerDay: prayerRows.length ? prayerRows[0].game_day : null, gameDay: scene.gameDay, sights: scene.sights,
+    shaken: shakenByNews(news, scene.gameDay),
   });
 
   const input = await askCharacter(env, {
@@ -153,6 +158,7 @@ export async function handleThink(env, body, path) {
           .map((p) => ({ god: p.god, kind: p.kind, gameDay: p.game_day })),
         canPray,
         spokeLately,
+        world: worldLines({ news, story: storyRows.map(toStory), today: scene.gameDay }),
       }),
     }],
     tool: 'npc_think',

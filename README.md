@@ -109,6 +109,9 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 | `/god/prayers` | A god wants to hear the prayers that still wait | No |
 | `/god/answer` | A god answered a prayer | No |
 | `/session/end` | The player leaves | No |
+| `/world/event` | Something happened that people talk about (a god seen, a body found, a far-off king dead) | No |
+| `/world/story` | The player passed a checkpoint of the story | No |
+| `/world/history` | The game wants the history of news and the story so far, for its own screens | No |
 
 `/npc/message` answers with:
 
@@ -142,6 +145,32 @@ They only read. The dashboard will use them.
 | `/admin/sessions/<id>` | Every NPC in that session: core and memories |
 | `/admin/security` | The last 200 security events |
 | `/admin/spend` | What Claude has cost, day by day, and this month against the budget |
+
+## The world's own memory
+
+The game tells the backend what has happened, and every villager knows it the next
+time they think or talk. No AI call is made for this.
+
+`/world/event` takes `kind` (one of the kinds in `src/news.js`; it only picks the
+picture in the game's history tab), `text` (what the villagers have heard, up to 200
+characters), `weight` (1 to 10), `gameDay`, and if wanted `title` (the headline in
+the tab), `place`, and `far: true` for word from far away. A villager has the five
+heaviest and freshest pieces in mind. Small things are forgotten after two weeks,
+great ones (weight 9 and 10) never. News of weight 8 or more, today, lets a villager
+who has already prayed pray once more.
+
+`/world/story` takes `checkpoint` (an id), `title`, `gameDay`, and if wanted `knows`:
+one or two sentences on what that step changes for the people of the village. A
+checkpoint is reached once; sending it again changes nothing. The villagers have the
+last three `knows` in mind.
+
+`/world/history` answers with `events` (newest first) and `story` (in the order
+reached).
+
+The game writes these lines from its own fixed sentences. Never put in them what a
+player typed or what an AI wrote: they are kept between sessions and read by every
+villager. In a line the player is "the newcomer". The story's own secrets belong in
+the game's scripts, not in this repository.
 
 ## How villagers think
 

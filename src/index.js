@@ -36,6 +36,8 @@ import {
 } from './common.js';
 import { MIND_LIMITS } from './minds.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer } from './mind-routes.js';
+import { handleWorldEvent, handleStory, handleHistory, worldStatements, toNews, toStory } from './world-routes.js';
+import { worldLines } from './news.js';
 
 const MAX_BODY_CHARS = 8000;
 const TURNS_SENT_TO_CLAUDE = 6;   // short-term memory: last 3 exchanges
@@ -74,6 +76,10 @@ const GAME_ROUTES = {
   '/npc/told': handleTold,
   '/god/prayers': handlePrayers,
   '/god/answer': handleAnswer,
+  // The world's own memory (world-routes.js)
+  '/world/event': handleWorldEvent,
+  '/world/story': handleStory,
+  '/world/history': handleHistory,
 };
 
 async function route(request, env) {
@@ -183,7 +189,7 @@ async function handleMessage(env, body, path) {
     await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).run();
   }
 
-  const [memoryRows, turnRows, mind, nameRows, toldRows] = await Promise.all([
+  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows] = await Promise.all([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT ?`,
@@ -198,6 +204,7 @@ async function handleMessage(env, body, path) {
       `SELECT listener, say, reply FROM tellings
        WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?`,
     ).bind(sessionId, npcId, TOLD_SENT_TO_CLAUDE).all(),
+    ...worldStatements(env, sessionId).map((q) => q.all()),
   ]);
 
   const memories = pickMemories(memoryRows.results.map(toMemory), {
@@ -216,6 +223,7 @@ async function handleMessage(env, body, path) {
         names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])),
         told: toldRows.results.reverse(),
         said: opening,
+        world: worldLines({ news: newsRows.results.map(toNews), story: storyRows.results.map(toStory), today: scene.gameDay }),
       }),
     }],
     tool: 'npc_act',

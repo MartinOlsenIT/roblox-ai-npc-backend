@@ -426,7 +426,7 @@ export function namer({ playerId, names = {} }) {
   };
 }
 
-export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '' }) {
+export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '', world = [] }) {
   const nameOf = namer({ playerId, names });
   const when = scene.hour === undefined ? '' : `, ${timeOfDay(scene.hour)}`;
   const weather = scene.weather === undefined ? '' : ` The weather: ${scene.weather}.`;
@@ -435,6 +435,8 @@ export function buildUserContent({ message, scene, memories, playerId, npcId = '
     `It is day ${scene.gameDay}${when}.${weather} You are at: ${scene.place}.`,
     `Allowed targets: ${scene.targets.map((t) => targetForAi(t, playerId)).join(', ') || '(none)'}`,
     '',
+    // Written by the game, never by a player or an AI (news.js).
+    ...world,
     'What you remember:',
     '<memories>',
     // Notes are stripped of angle brackets again here, even though they were

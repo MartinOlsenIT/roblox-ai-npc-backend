@@ -1,0 +1,124 @@
+// What has happened in the world, and how far the story has come. The game
+// tells the backend; every villager then knows it when they think and talk,
+// and the game can show the whole history to the player.
+//
+// The GAME writes these lines from its own fixed sentences. Nothing a player
+// typed and nothing an AI wrote may be put in them: they are kept between
+// sessions, and every villager reads them. In a line the player is always
+// "the newcomer", as everywhere else.
+//
+// This file holds the rules. world-routes.js reads and writes the database.
+
+import { validateId, isPlainObject, isInt, cleanText, noTags } from './lib.js';
+
+// Only decides the picture in the game's history tab. The words do the rest.
+export const NEWS_KINDS = [
+  'god_seen', 'miracle', 'omen', 'death', 'killing', 'vampire_seen', 'uproar', 'battle',
+  'conquest', 'ruler', 'arrival', 'feast', 'theft', 'fire', 'weather', 'story', 'other',
+];
+
+export const NEWS_LIMITS = {
+  title: 60,          // the headline in the history tab
+  text: 200,          // what the villagers have heard
+  place: 60,
+  knows: 300,         // what a story checkpoint changes for the villagers
+  inAPrompt: 5,       // pieces of news a villager has in mind at once
+  storyInAPrompt: 3,
+  considered: 40,
+  staleDays: 14,      // older than this, only the great things are still talked about
+  great: 9,
+  shaking: 8,         // news this heavy, today, and a villager may pray once more
+  kept: 400,          // per world
+  history: 100,       // what the tab gets at once
+  perDay: 300,        // new pieces of news from one player in a day
+};
+
+const fail = (error) => ({ ok: false, error });
+
+function ids(body) {
+  if (!isPlainObject(body)) return fail('body must be an object');
+  if (!validateId(body.sessionId)) return fail('bad sessionId');
+  if (!validateId(body.playerId)) return fail('bad playerId');
+  return null;
+}
+
+export function validateNewsRequest(body) {
+  const bad = ids(body);
+  if (bad) return bad;
+  const { sessionId, playerId, kind, weight, gameDay, far } = body;
+  if (!NEWS_KINDS.includes(kind)) return fail('bad kind');
+  if (!isInt(weight, 1, 10)) return fail('bad weight');
+  if (!isInt(gameDay, 0, 10_000_000)) return fail('bad gameDay');
+  if (far !== undefined && typeof far !== 'boolean') return fail('bad far');
+  const text = cleanText(body.text, NEWS_LIMITS.text);
+  if (!text) return fail('bad text');
+  const title = cleanText(body.title, NEWS_LIMITS.title);
+  const place = cleanText(body.place, NEWS_LIMITS.place);
+  return { ok: true, value: { sessionId, playerId, kind, weight, gameDay, far: far === true, text, title: title || text.slice(0, NEWS_LIMITS.title), place } };
+}
+
+export function validateStoryRequest(body) {
+  const bad = ids(body);
+  if (bad) return bad;
+  const { sessionId, playerId, checkpoint, gameDay } = body;
+  if (!validateId(checkpoint)) return fail('bad checkpoint');
+  if (!isInt(gameDay, 0, 10_000_000)) return fail('bad gameDay');
+  const title = cleanText(body.title, NEWS_LIMITS.title);
+  if (!title) return fail('bad title');
+  return { ok: true, value: { sessionId, playerId, checkpoint, gameDay, title, knows: cleanText(body.knows, NEWS_LIMITS.knows) } };
+}
+
+export function validateHistoryRequest(body) {
+  const bad = ids(body);
+  if (bad) return bad;
+  return { ok: true, value: { sessionId: body.sessionId, playerId: body.playerId } };
+}
+
+// Which pieces of news a villager has in mind: the heavy and the fresh. Small
+// things are forgotten after two weeks; great ones never. Oldest first.
+// rows: [{ id, text, place, weight, far, gameDay }]
+export function pickNews(rows, today, limit = NEWS_LIMITS.inAPrompt) {
+  const age = (r) => Math.max(0, today - r.gameDay);
+  return rows
+    .filter((r) => r.gameDay <= today && (age(r) <= NEWS_LIMITS.staleDays || r.weight >= NEWS_LIMITS.great))
+    .sort((a, b) => (b.weight * 2 - Math.min(age(b), 20)) - (a.weight * 2 - Math.min(age(a), 20)) || b.id - a.id)
+    .slice(0, limit)
+    .sort((a, b) => a.gameDay - b.gameDay || a.id - b.id);
+}
+
+export function whenWord(gameDay, today) {
+  const days = today - gameDay;
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  return `${days} days ago`;
+}
+
+// Has something heavy happened today? Then a villager who has prayed may pray again.
+export const shakenByNews = (rows, today) => rows.some((r) => r.gameDay === today && r.weight >= NEWS_LIMITS.shaking);
+
+// The lines for a prompt. Empty when nothing has happened, so an old game that
+// never sends news gets the very same prompt as before.
+// story: [{ knows, gameDay }], oldest first.
+export function worldLines({ news = [], story = [], today }) {
+  const lines = [];
+  const stands = story.filter((s) => s.knows).slice(-NEWS_LIMITS.storyInAPrompt);
+  if (stands.length) {
+    lines.push('How things stand in the world now (you know this, as everybody does):', '<world_now>');
+    for (const s of stands) lines.push(`- ${noTags(s.knows)}`);
+    lines.push('</world_now>', '');
+  }
+  const picked = pickNews(news, today);
+  if (picked.length) {
+    lines.push(
+      'News that everybody in the village has heard. It is on your mind as much as it would be on the mind of ' +
+      'one like you; people speak of it, fear it or shrug at it, each in their own way:',
+      '<news>',
+    );
+    for (const n of picked) {
+      const where = n.far ? ' (word from far away)' : (n.place ? ` (${noTags(n.place)})` : '');
+      lines.push(`- ${whenWord(n.gameDay, today)}${where}: ${noTags(n.text)}`);
+    }
+    lines.push('</news>', '');
+  }
+  return lines;
+}

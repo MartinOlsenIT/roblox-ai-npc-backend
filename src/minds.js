@@ -186,15 +186,15 @@ export function faithWord(level) {
 
 // May this villager pray now? Once per game day, and again if something
 // shook them. The choice to do it is always the villager's own.
-export function mayPray({ lastPrayerDay, gameDay, sights }) {
+export function mayPray({ lastPrayerDay, gameDay, sights, shaken = false }) {
   if (lastPrayerDay === null || lastPrayerDay === undefined || lastPrayerDay !== gameDay) return true;
-  return sights.some((s) => SHAKING.has(s.what));
+  return shaken || sights.some((s) => SHAKING.has(s.what));
 }
 
 // people: [{ id, name, job, temper }] for villagers close by. names: every villager
 // in this world, also the absent and the dead, because most talk is about them.
 // The player shows up only as "the newcomer", never as an id.
-export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false }) {
+export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [] }) {
   const nameOf = namer({ playerId, names: { ...names, ...Object.fromEntries(people.map((p) => [p.id, p.name])) } });
   const idFor = (id) => (id === playerId ? NEWCOMER : id);
   const inSight = scene.people.map((id) => {
@@ -224,6 +224,7 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
       ? scene.sights.map((s) => `- ${SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone'))}`)
       : ['- (nothing out of the ordinary)']),
     '',
+    ...world,
     'What you remember:',
     '<memories>',
     ...(memories.length ? memories.map((m) => memoryLine(m, nameOf)) : ['- (nothing yet)']),
