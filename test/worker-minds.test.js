@@ -438,6 +438,15 @@ test('a thought that was cut off is thrown away, and the one before it stays', a
   assert.equal((await rows('SELECT SUM(calls) AS n FROM spend'))[0].n, 2); // it still cost money
 });
 
+test('every answer gets room to be whole, since output nobody sees counts too', async () => {
+  answer = { ...thinks(), npc_act: { say: 'Aye.', action: 'none', target: 'nobody' }, write_memory: { event_type: 'talked', mood: 'calm', importance: 2, note: 'We spoke.' } };
+  await think();
+  await talkTo('Aud', 'Good evening.');
+  await post('/npc/end-conversation', { ...me, npcId: 'villager_Aud', gameDay: 3 });
+  assert.deepEqual(calls.map((c) => c.tool_choice.name), ['npc_think', 'npc_act', 'write_memory']);
+  for (const call of calls) assert.ok(call.max_tokens >= 1000, `${call.tool_choice.name} got ${call.max_tokens}`);
+});
+
 test('a villager remembers what they have told, and what they were answered', async () => {
   answer = tells();
   const { tellId } = (await think()).body.steps[0];

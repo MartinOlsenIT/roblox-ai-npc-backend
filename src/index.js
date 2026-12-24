@@ -215,7 +215,6 @@ async function handleMessage(env, body, path) {
       }),
     }],
     tool: 'npc_act',
-    maxTokens: 300,
     purpose: 'talk',
   });
   if (!input) return json({ ...SILENT, error: 'ai_unavailable' }, 502);
@@ -306,7 +305,6 @@ async function handleEndConversation(env, body, path) {
         'Write what they claimed as a claim, never as a fact. Never copy their words exactly.',
     }],
     tool: 'write_memory',
-    maxTokens: 300,
     purpose: 'memory',
   });
 

@@ -12,6 +12,11 @@ import { MIND_LIMITS, npcThinkTool, costMicroUsd } from './minds.js';
 const CLAUDE_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = 'claude-haiku-5-5';
 const CLAUDE_TIMEOUT_MS = 15000;
+// The most Claude may write in one answer. A spoken line is some forty tokens,
+// but with strict tools output that is never returned counts toward the limit
+// too, and an answer that hits it is thrown away whole. Only what is really
+// written costs money, so the limit is set where no honest answer reaches it.
+const ROOM_FOR_ANSWER = 1000;
 
 // Every call sends the same three tools and forces the one it wants. Claude
 // keeps the tools and the world book together in its short-lived copy, so a
@@ -160,10 +165,10 @@ export async function takeAllowance(env, key, { daily, cooldownMs = 0 }) {
 // Asks Claude to answer as one character with one of the tools. Returns what it
 // filled in, or null if anything went wrong. "purpose" is talk, memory or think,
 // and only decides where the cost is written down.
-export async function askCharacter(env, { npc, messages, tool, maxTokens, purpose }) {
+export async function askCharacter(env, { npc, messages, tool, purpose }) {
   const response = await callClaude(env, {
     model: env.CLAUDE_MODEL || DEFAULT_MODEL,
-    max_tokens: maxTokens,
+    max_tokens: ROOM_FOR_ANSWER,
     system: buildSystem({ name: npc.name, kind: npc.kind, core: JSON.parse(npc.core) }, { rating: env.CONTENT_RATING }),
     messages,
     tools: TOOLS,
@@ -173,7 +178,9 @@ export async function askCharacter(env, { npc, messages, tool, maxTokens, purpos
   await recordSpend(env, purpose, costMicroUsd(response.usage));
   // An answer that was cut off or refused can still look like a whole one.
   if (response.stop_reason !== 'tool_use') {
-    console.error('claude stopped early', purpose, response.stop_reason);
+    // How much was written and as what, never the words themselves.
+    const written = (Array.isArray(response.content) ? response.content : []).map((b) => (b && b.type) || '?').join('+') || 'nothing';
+    console.error('claude stopped early', purpose, response.stop_reason, `output_tokens=${response.usage && response.usage.output_tokens}`, `blocks=${written}`);
     return null;
   }
   return readToolInput(response, tool);

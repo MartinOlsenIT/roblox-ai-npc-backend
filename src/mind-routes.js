@@ -141,7 +141,6 @@ export async function handleThink(env, body, path) {
       }),
     }],
     tool: 'npc_think',
-    maxTokens: 1000,
     purpose: 'think',
   });
 
