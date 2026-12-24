@@ -4,12 +4,13 @@
 //   /world/event     the game says that something happened that people talk about
 //   /world/story     the player passed a checkpoint of the story
 //   /world/history   everything so far, for the game's history tab and story bar
+//   /npc/gone        a villager is dead and buried
 //
 // None of these call Claude. The news reaches the villagers through
 // /npc/think and /npc/message, which read it with worldStatements below.
 
 import { json, badRequest, logSecurity, takeAllowance } from './common.js';
-import { NEWS_LIMITS, validateNewsRequest, validateStoryRequest, validateHistoryRequest } from './news.js';
+import { NEWS_LIMITS, validateNewsRequest, validateStoryRequest, validateHistoryRequest, validateGoneRequest } from './news.js';
 
 // The two questions a thought or a talk asks about the world.
 export function worldStatements(env, sessionId) {
@@ -31,13 +32,22 @@ export function readPlaces(rows) {
     return [];
   }
 }
-// Everybody but the one who is asked, with what they do.
-export function otherPeople(npcRows, npcId) {
+// Who is dead and buried in this world.
+export const goneStatement = (env, sessionId) => env.DB.prepare('SELECT npc_id FROM gone WHERE session_id = ?').bind(sessionId);
+
+// Everybody but the one who is asked, with what they do. The buried are kept,
+// marked, and last: people still speak of them.
+export function otherPeople(npcRows, npcId, goneRows = []) {
+  const buried = new Set(goneRows.map((r) => r.npc_id));
   return npcRows.filter((r) => r.npc_id !== npcId).map((r) => {
     let core = {};
     try { core = JSON.parse(r.core) || {}; } catch { /* a core that cannot be read says nothing */ }
-    return { name: r.name, job: typeof core.job === 'string' ? core.job : '', worksAt: typeof core.works_at === 'string' ? core.works_at : '' };
-  });
+    const gone = buried.has(r.npc_id);
+    return {
+      name: r.name, gone, job: typeof core.job === 'string' ? core.job : '',
+      worksAt: !gone && typeof core.works_at === 'string' ? core.works_at : '',
+    };
+  }).sort((a, b) => Number(a.gone) - Number(b.gone));
 }
 
 export const toNews = (r) => ({ id: r.id, text: r.text, place: r.place, weight: r.weight, far: r.far === 1, gameDay: r.game_day });
@@ -129,4 +139,25 @@ export async function handleHistory(env, body, path) {
     })),
     story: story.map((r) => ({ checkpoint: r.checkpoint, title: r.title, gameDay: r.game_day })),
   });
+}
+
+// ---------------------------------------------------------------------------
+// POST /npc/gone   A villager is dead and buried. The others keep the name, and
+// know it. Returns { ok, new }. Nothing of the dead one's is deleted.
+// ---------------------------------------------------------------------------
+
+export async function handleGone(env, body, path) {
+  const checked = validateGoneRequest(body);
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  const { sessionId, playerId, npcId, gameDay } = checked.value;
+
+  const refused = await ownWorld(env, path, sessionId, playerId);
+  if (refused) return refused;
+  const npc = await env.DB.prepare('SELECT npc_id FROM npcs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).first();
+  if (!npc) return json({ error: 'npc_not_found' }, 404);
+
+  const done = await env.DB.prepare(
+    'INSERT INTO gone (session_id, npc_id, game_day, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(session_id, npc_id) DO NOTHING',
+  ).bind(sessionId, npcId, gameDay, Date.now()).run();
+  return json({ ok: true, new: done.meta.changes > 0 });
 }

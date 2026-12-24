@@ -126,9 +126,10 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 In `scene` the game may also send `hour` (0 to 23) and `weather` (`clear`, `cloudy`,
 `fog`, `rain`, `snow`, `storm`), so the character knows if it is dark. `speaker` says
 who is talking: `self` (the player, also when it is left out), `wanderer` (Odin in
-disguise), `rig` (Heimdall in disguise), `odin`, `thor`, `freyja`, `loki` or `heimdall`,
-or a god's name with `_voice` after it when that god answers a prayer from afar
-and nobody is seen. A talk with a god is a talk of its own and is remembered as one. `as:<npcId>` is somebody who wears that character's
+disguise), `rig` (Heimdall in disguise), `odin`, `thor`, `freyja`, `loki`, `heimdall`, `hel`,
+one of the gods the game can raise (`vidar`, `vali`, `magni`, `modi`, `hermod`, `ull`,
+`forseti`, `bragi`), or `odin_voice`, `thor_voice`, `freyja_voice`, `loki_voice` or
+`heimdall_voice` when that god answers a prayer from afar and nobody is seen. A talk with a god is a talk of its own and is remembered as one. `as:<npcId>` is somebody who wears that character's
 face (Loki does): the listener takes them for that one, and remembers it so.
 
 When the character spoke first (a greeting in passing, a word after a bump) and the
@@ -168,6 +169,10 @@ Every thought and talk also lists who lives in the village and what they do (fro
 each character's `job`, and `works_at` if the game registers one), and a talk lists the
 named places the game last sent with a thought. A villager who is asked the way then
 points to real people and places instead of making some up.
+
+`/npc/gone` (`npcId`, `gameDay`) says that a villager is dead and buried. They stay on
+the others' list, marked as such, and nothing of theirs is deleted. Registering the
+same id again takes the mark away.
 
 `/world/story` takes `checkpoint` (an id), `title`, `gameDay`, and if wanted `knows`:
 one or two sentences on what that step changes for the people of the village. A

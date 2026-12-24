@@ -181,3 +181,14 @@ CREATE TABLE IF NOT EXISTS places (
   list        TEXT NOT NULL,           -- JSON, a list of place ids
   updated_at  INTEGER NOT NULL
 );
+
+-- Villagers who are dead and buried. The others still know their names, and
+-- know that they are gone. A new register of the same id takes the mark away
+-- (the game gives a name to somebody new when the grave marker has weathered).
+CREATE TABLE IF NOT EXISTS gone (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  game_day    INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, npc_id)
+);

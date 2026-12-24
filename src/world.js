@@ -39,6 +39,15 @@ export const GODS = {
   white_christ: 'the White Christ',
 };
 
+// Gods a villager may meet face to face, but who are not on the list above: Hel,
+// and those the game can raise (Odin and Thor can). The key is what the game
+// sends as the speaker. A god goes on the list above when the game's prayer
+// card knows them too.
+export const OTHER_GODS = {
+  hel: 'Hel',
+  vidar: 'Vidar', vali: 'Vali', magni: 'Magni', modi: 'Modi', hermod: 'Hermod', ull: 'Ull', forseti: 'Forseti', bragi: 'Bragi',
+};
+
 const { valley, village, mountain, castle } = PLACES;
 
 export const WORLD_BOOK = `THE WORLD YOU LIVE IN

@@ -3,7 +3,7 @@
 // What the characters know about their world is in world.js. How the villagers
 // think by themselves is in minds.js.
 
-import { WORLD_BOOK, VAMPIRE_BOOK, ROLE_KNOWLEDGE, GODS } from './world.js';
+import { WORLD_BOOK, VAMPIRE_BOOK, ROLE_KNOWLEDGE, GODS, OTHER_GODS } from './world.js';
 
 // ---------------------------------------------------------------------------
 // Fixed lists. The AI can only ever pick from these. To add a new action,
@@ -51,6 +51,12 @@ export const SPEAKERS = {
   freyja: { about: 'freyja', line: 'The one speaking to you is Freyja herself, in her own shape. You can see that this is no human.' },
   loki: { about: 'loki', line: 'The one speaking to you is Loki himself, in his own shape. You can see that this is no human.' },
   heimdall: { about: 'heimdall', line: 'The one speaking to you is Heimdall himself, in his own shape. You can see that this is no human.' },
+  ...Object.fromEntries(Object.entries(OTHER_GODS).map(([id, name]) => [id, {
+    about: id,
+    line: id === 'hel'
+      ? 'The one speaking to you is Hel herself, who rules the dead, in her own shape. You can see that this is no human.'
+      : `The one speaking to you is ${name} himself, one of the gods, in his own shape. You can see that this is no human.`,
+  }])),
   // A god who answers a prayer from afar.
   odin_voice: { about: 'odin', line: voiceOf('Odin') },
   thor_voice: { about: 'thor', line: voiceOf('Thor') },
@@ -418,6 +424,7 @@ export function namer({ playerId, names = {} }) {
   return (id) => {
     if (id === playerId || id === 'player') return 'the newcomer';
     if (Object.hasOwn(GODS, id)) return GODS[id];
+    if (Object.hasOwn(OTHER_GODS, id)) return OTHER_GODS[id];
     if (id === 'wanderer') return 'the old wanderer';
     if (id === 'rig') return 'the strong old man from the road';
     if (Object.hasOwn(names, id)) return noTags(names[id]);

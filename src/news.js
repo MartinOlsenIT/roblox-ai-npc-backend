@@ -68,6 +68,15 @@ export function validateStoryRequest(body) {
   return { ok: true, value: { sessionId, playerId, checkpoint, gameDay, title, knows: cleanText(body.knows, NEWS_LIMITS.knows) } };
 }
 
+export function validateGoneRequest(body) {
+  const bad = ids(body);
+  if (bad) return bad;
+  const { sessionId, playerId, npcId, gameDay } = body;
+  if (!validateId(npcId)) return fail('bad npcId');
+  if (!isInt(gameDay, 0, 10_000_000)) return fail('bad gameDay');
+  return { ok: true, value: { sessionId, playerId, npcId, gameDay } };
+}
+
 export function validateHistoryRequest(body) {
   const bad = ids(body);
   if (bad) return bad;
@@ -155,19 +164,19 @@ export function worldLines({ news = [], story = [], today, npcId = '', talk = fa
 // Who lives here and what they do, and which places have a name. Without this a
 // villager who is asked the way makes up a smith, a smithy and the road to it,
 // and the next villager makes up another.
-// people: [{ name, job, worksAt }] (not the one who is asked). places: ids.
+// people: [{ name, job, worksAt, gone }] (not the one who is asked). places: ids.
 export function villageLines({ people = [], places = [] }) {
   const lines = [];
   const known = people.filter((p) => p.name).slice(0, 80);
   if (known.length) {
     lines.push(
-      'The people of this village. You know them all, and nobody else lives here. Some may be dead or gone by now: ' +
-      'trust what you remember and what you have heard about that.',
+      'The people of this village. You know them all, and nobody else lives here. Some may have died or gone missing ' +
+      'without it being marked here: trust what you remember and what you have heard about that.',
       '<people>',
     );
     for (const p of known) {
       const what = [noTags(p.job || ''), p.worksAt ? `at ${noTags(p.worksAt)}` : ''].filter(Boolean).join(', ');
-      lines.push(`- ${noTags(p.name)}${what ? `: ${what}` : ''}`);
+      lines.push(`- ${noTags(p.name)}${what ? `: ${what}` : ''}${p.gone ? ' (dead and buried)' : ''}`);
     }
     lines.push('</people>');
   }

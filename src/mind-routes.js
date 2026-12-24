@@ -20,7 +20,7 @@ import {
   answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord,
 } from './minds.js';
 import { GODS } from './world.js';
-import { worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople } from './world-routes.js';
+import { worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, goneStatement } from './world-routes.js';
 import { worldLines, shakenByNews, villageLines, PLACES_KEPT } from './news.js';
 
 const MEMORIES_IN_A_THOUGHT = 5;
@@ -93,7 +93,7 @@ export async function handleThink(env, body, path) {
   if (!(await takeAllowance(env, 'think_global', { daily: limits.thinkGlobalDaily }))) return slower('global_daily', 3600);
   const pace = Math.max(budget.pace, playerPace(mine));
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -118,6 +118,7 @@ export async function handleThink(env, body, path) {
     ).bind(sessionId, npcId, playerId, sessionId, npcId, playerId),
     ...worldStatements(env, sessionId),
     placesStatement(env, sessionId),
+    goneStatement(env, sessionId),
   ])).map((r) => r.results);
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
@@ -161,7 +162,7 @@ export async function handleThink(env, body, path) {
         spokeLately,
         world: [
           // (the places are in the scene already: here only who is who)
-          ...villageLines({ people: otherPeople(npcRows, npcId) }),
+          ...villageLines({ people: otherPeople(npcRows, npcId, goneRows) }),
           ...worldLines({ news, story: storyRows.map(toStory), today: scene.gameDay, npcId }),
         ],
       }),

@@ -59,7 +59,7 @@ const say = (message = 'What news?') => post('/npc/message', {
   ...me, npcId: 'villager_Ketil', message, scene: { place: 'well', targets: ['player'], gameDay: 3 },
 });
 const prompt = () => calls.at(-1).messages.at(-1).content;
-const TABLES = ['places', 'sessions', 'npcs', 'turns', 'memories', 'rate_limits', 'security_log', 'minds', 'tellings', 'prayers', 'faith', 'talks', 'spend', 'happenings', 'story'];
+const TABLES = ['gone', 'places', 'sessions', 'npcs', 'turns', 'memories', 'rate_limits', 'security_log', 'minds', 'tellings', 'prayers', 'faith', 'talks', 'spend', 'happenings', 'story'];
 
 beforeEach(async () => {
   calls = [];
@@ -193,4 +193,39 @@ test('a villager knows who lives here, and after a thought also which places hav
   assert.equal((await db.prepare("SELECT updated_at FROM places WHERE session_id = 's_4242'").first()).updated_at, at);
   await think({ places: ['well', 'smithy', 'home'] });
   assert.deepEqual(JSON.parse((await db.prepare("SELECT list FROM places WHERE session_id = 's_4242'").first()).list), ['well', 'smithy']);
+});
+
+test('a buried villager stays on the list, marked, until the name is given to somebody new', async () => {
+  const hallvard = { ...me, npcId: 'villager_Hallvard', name: 'Hallvard', kind: 'mortal', core: { job: "jarl's steward", works_at: 'the longhouse' } };
+  await post('/npc/register', hallvard);
+  await think();
+  assert.match(prompt(), /- Hallvard: jarl's steward, at the longhouse\n<\/people>/);
+
+  assert.deepEqual((await post('/npc/gone', { ...me, npcId: 'villager_Hallvard', gameDay: 3 })).body, { ok: true, new: true });
+  assert.deepEqual((await post('/npc/gone', { ...me, npcId: 'villager_Hallvard', gameDay: 4 })).body, { ok: true, new: false });
+  await think();
+  assert.match(prompt(), /- Hallvard: jarl's steward \(dead and buried\)\n<\/people>/);
+  await say('Where is Hallvard?');
+  assert.match(prompt(), /- Hallvard: jarl's steward \(dead and buried\)/);
+  // Nothing of the dead one's is thrown away.
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM npcs WHERE npc_id = 'villager_Hallvard'").first()).n, 1);
+
+  assert.equal((await post('/npc/gone', { ...me, npcId: 'villager_Nobody', gameDay: 3 })).status, 404);
+  assert.equal((await post('/npc/gone', { ...me, npcId: 'villager_Hallvard' })).status, 400);
+  assert.equal((await post('/npc/gone', { ...other, sessionId: me.sessionId, npcId: 'villager_Hallvard', gameDay: 3 })).status, 403);
+  assert.equal((await post('/npc/gone', { ...me, sessionId: 's_none', npcId: 'villager_Hallvard', gameDay: 3 })).status, 404);
+
+  await post('/npc/register', hallvard);
+  await think();
+  assert.match(prompt(), /- Hallvard: jarl's steward, at the longhouse\n<\/people>/);
+});
+
+test('Hel and the gods the game can raise are known as who they are', async () => {
+  for (const [speaker, words] of [['hel', /Hel herself, who rules the dead/], ['ull', /Ull himself, one of the gods/], ['bragi', /Bragi himself, one of the gods/]]) {
+    const r = await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'Do you know me?', speaker, scene: { place: 'well', targets: ['player'], gameDay: 3 } });
+    assert.equal(r.status, 200, speaker);
+    assert.match(prompt(), words);
+    assert.doesNotMatch(prompt(), /is the newcomer/);
+  }
+  assert.equal((await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'Hm?', speaker: 'baldr', scene: { place: 'well', targets: ['player'], gameDay: 3 } })).status, 400);
 });

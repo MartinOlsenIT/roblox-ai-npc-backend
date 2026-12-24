@@ -37,7 +37,8 @@ import {
 import { MIND_LIMITS } from './minds.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer } from './mind-routes.js';
 import {
-  handleWorldEvent, handleStory, handleHistory, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople,
+  handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople,
+  goneStatement,
 } from './world-routes.js';
 import { worldLines, villageLines } from './news.js';
 
@@ -82,6 +83,7 @@ const GAME_ROUTES = {
   '/world/event': handleWorldEvent,
   '/world/story': handleStory,
   '/world/history': handleHistory,
+  '/npc/gone': handleGone,
 };
 
 async function route(request, env) {
@@ -146,6 +148,8 @@ async function handleRegister(env, body, path) {
       `INSERT INTO npcs (session_id, npc_id, name, kind, core, created_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(session_id, npc_id) DO UPDATE SET name = excluded.name, kind = excluded.kind, core = excluded.core`,
     ).bind(sessionId, npcId, name, kind, JSON.stringify(core), now),
+    // Whoever is registered is among the living (again: a name can be given to somebody new).
+    env.DB.prepare('DELETE FROM gone WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     // Raw chat goes when a player leaves. If a game server crashed and never said
     // so, it goes here, a day later at most.
     env.DB.prepare('DELETE FROM turns WHERE created_at < ?').bind(now - CHAT_KEPT_AT_MOST_MS),
@@ -191,7 +195,7 @@ async function handleMessage(env, body, path) {
     await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).run();
   }
 
-  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows] = await Promise.all([
+  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows, goneRows] = await Promise.all([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT ?`,
@@ -208,6 +212,7 @@ async function handleMessage(env, body, path) {
     ).bind(sessionId, npcId, TOLD_SENT_TO_CLAUDE).all(),
     ...worldStatements(env, sessionId).map((q) => q.all()),
     placesStatement(env, sessionId).all(),
+    goneStatement(env, sessionId).all(),
   ]);
 
   const memories = pickMemories(memoryRows.results.map(toMemory), {
@@ -227,7 +232,7 @@ async function handleMessage(env, body, path) {
         told: toldRows.results.reverse(),
         said: opening,
         world: [
-          ...villageLines({ people: otherPeople(nameRows.results, npcId), places: readPlaces(placeRows.results) }),
+          ...villageLines({ people: otherPeople(nameRows.results, npcId, goneRows.results), places: readPlaces(placeRows.results) }),
           ...worldLines({ news: newsRows.results.map(toNews), story: storyRows.results.map(toStory), today: scene.gameDay, talk: true }),
         ],
       }),

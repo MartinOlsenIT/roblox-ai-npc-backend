@@ -276,6 +276,12 @@ function NpcBrain.history(player: Player): ({ [string]: any }?, number)
 	return if data and status == 200 and type(data.events) == "table" and type(data.story) == "table" then data else nil, status
 end
 
+-- A villager is dead and buried (2026-12-24). The others keep the name and know that they are gone. Nothing of theirs is deleted.
+function NpcBrain.gone(player: Player, npcId: string, gameDay: number): (boolean, number)
+	local data, status = post("/npc/gone", { sessionId = sessionIdFor(player), playerId = tostring(player.UserId), npcId = npcId, gameDay = gameDay }, true)
+	return data ~= nil and status == 200 and data.ok == true, status
+end
+
 Players.PlayerRemoving:Connect(function(player: Player)
 	lastMessageAt[player.UserId] = nil
 	post("/session/end", {
