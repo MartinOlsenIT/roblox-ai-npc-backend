@@ -41,6 +41,11 @@ export const SPEAKERS = {
     about: 'wanderer',
     line: 'The one speaking to you is an old wanderer in a dark blue cloak and a broad hat, with one eye. He has not told you who he is, and you do not know.',
   },
+  // Heimdall on the roads among people, as in the old poem.
+  rig: {
+    about: 'rig',
+    line: 'The one speaking to you is an old man on the road, strong and straight for his years. He has not told you who he is, and you do not know.',
+  },
   odin: { about: 'odin', line: 'The one speaking to you is Odin himself, in his own shape. You can see that this is no human.' },
   thor: { about: 'thor', line: 'The one speaking to you is Thor himself, in his own shape. You can see that this is no human.' },
   freyja: { about: 'freyja', line: 'The one speaking to you is Freyja herself, in her own shape. You can see that this is no human.' },
@@ -410,6 +415,7 @@ export function namer({ playerId, names = {} }) {
     if (id === playerId || id === 'player') return 'the newcomer';
     if (Object.hasOwn(GODS, id)) return GODS[id];
     if (id === 'wanderer') return 'the old wanderer';
+    if (id === 'rig') return 'the strong old man from the road';
     if (Object.hasOwn(names, id)) return noTags(names[id]);
     // Only digits: some other player. No Roblox id is ever sent to the AI.
     return /^[0-9]+$/.test(id) ? 'someone' : String(id).replace(/^villager_/, '').replace(/_/g, ' ');

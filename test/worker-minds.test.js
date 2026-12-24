@@ -351,6 +351,9 @@ test('the wanderer is not named, and an unknown speaker is refused', async () =>
   await say('wanderer');
   assert.match(prompt(), /old wanderer/);
   assert.equal(/odin/i.test(prompt()), false);
+  await say('rig');
+  assert.match(prompt(), /an old man on the road/);
+  assert.equal(/heimdall|one eye|\brig\b/i.test(prompt()), false);
   assert.equal((await say('zeus')).status, 400);
   assert.equal((await say('constructor')).status, 400);
 });
