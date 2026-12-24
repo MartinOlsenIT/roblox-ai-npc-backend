@@ -30,6 +30,12 @@ export const EVENT_TYPES = [
   'saw_power', 'found_body', 'went_missing',
 ];
 
+// A god in their own shape is known at sight. Said outright: told only "this is
+// Thor himself", villagers greeted him as a stranger whose name they did not know.
+const inOwnShape = (who, he = 'he', him = 'him') => `The one speaking to you is ${who}. This is not the newcomer and nobody from the village. ` +
+  `You can see that this is no human, and you know at once who ${he} is, as anybody here would: you do not take ${him} for a stranger, ` +
+  `and you do not ask ${him} for a name. How you meet a god is for your own faith and temper to decide.`;
+
 const voiceOf = (god) => `Nobody stands before you. ${god}, to whom you prayed, speaks inside your head. You are sure that it is ${god}, and you are on your knees.`;
 
 // Who is speaking to the character. "self" is the player's own character. The
@@ -46,16 +52,16 @@ export const SPEAKERS = {
     about: 'rig',
     line: 'The one speaking to you is an old man on the road, strong and straight for his years. He has not told you who he is, and you do not know.',
   },
-  odin: { about: 'odin', line: 'The one speaking to you is Odin himself, in his own shape. You can see that this is no human.' },
-  thor: { about: 'thor', line: 'The one speaking to you is Thor himself, in his own shape. You can see that this is no human.' },
-  freyja: { about: 'freyja', line: 'The one speaking to you is Freyja herself, in her own shape. You can see that this is no human.' },
-  loki: { about: 'loki', line: 'The one speaking to you is Loki himself, in his own shape. You can see that this is no human.' },
-  heimdall: { about: 'heimdall', line: 'The one speaking to you is Heimdall himself, in his own shape. You can see that this is no human.' },
+  odin: { about: 'odin', line: inOwnShape('Odin himself, in his own shape') },
+  thor: { about: 'thor', line: inOwnShape('Thor himself, in his own shape') },
+  freyja: { about: 'freyja', line: inOwnShape('Freyja herself, in her own shape', 'she', 'her') },
+  loki: { about: 'loki', line: inOwnShape('Loki himself, in his own shape') },
+  heimdall: { about: 'heimdall', line: inOwnShape('Heimdall himself, in his own shape') },
   ...Object.fromEntries(Object.entries(OTHER_GODS).map(([id, name]) => [id, {
     about: id,
     line: id === 'hel'
-      ? 'The one speaking to you is Hel herself, who rules the dead, in her own shape. You can see that this is no human.'
-      : `The one speaking to you is ${name} himself, one of the gods, in his own shape. You can see that this is no human.`,
+      ? inOwnShape('Hel herself, who rules the dead, in her own shape', 'she', 'her')
+      : inOwnShape(`${name} himself, one of the gods, in his own shape`),
   }])),
   // A god who answers a prayer from afar.
   odin_voice: { about: 'odin', line: voiceOf('Odin') },

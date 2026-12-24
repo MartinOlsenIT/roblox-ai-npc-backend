@@ -221,11 +221,15 @@ test('a buried villager stays on the list, marked, until the name is given to so
 });
 
 test('Hel and the gods the game can raise are known as who they are', async () => {
+  await post('/npc/register', { ...me, npcId: 'villager_Hallvard', name: 'Hallvard', kind: 'mortal', core: { job: "jarl's steward" } });
   for (const [speaker, words] of [['hel', /Hel herself, who rules the dead/], ['ull', /Ull himself, one of the gods/], ['bragi', /Bragi himself, one of the gods/]]) {
     const r = await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'Do you know me?', speaker, scene: { place: 'well', targets: ['player'], gameDay: 3 } });
     assert.equal(r.status, 200, speaker);
     assert.match(prompt(), words);
     assert.doesNotMatch(prompt(), /is the newcomer/);
+    // Known at sight, and not shut out by the list of who lives here.
+    assert.match(prompt(), /you know at once who (he|she) is, as anybody here would/);
+    assert.match(prompt(), /Whoever stands before you may be from outside, a god too/);
   }
   assert.equal((await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'Hm?', speaker: 'baldr', scene: { place: 'well', targets: ['player'], gameDay: 3 } })).status, 400);
 });

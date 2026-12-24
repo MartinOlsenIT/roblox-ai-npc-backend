@@ -186,6 +186,7 @@ export function villageLines({ people = [], places = [] }) {
     lines.push(
       'When you speak of a person or show the way, use only these people and these places, or say where you last ' +
       'saw somebody, or that you do not know. Never make up a person, a name, a house, a workshop or a road.',
+      'This is about those who live here. Whoever stands before you may be from outside, a god too: you are told who it is apart from this.',
       '',
     );
   }
