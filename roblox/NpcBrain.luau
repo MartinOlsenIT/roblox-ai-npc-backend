@@ -179,7 +179,9 @@ end
 -- A player said something to an NPC. Yields. Returns nil when there is
 -- nothing to show (too fast, filter failed, backend down).
 -- speaker: whom the NPC sees: "self" (the newcomer), "wanderer", "odin", "thor", "freyja".
-function NpcBrain.say(player: Player, npcId: string, message: string, scene: Scene, speaker: string?): Reply?
+-- said: what the character said to the player just before, when the player's line is an answer to it. Only the backend's
+-- own words go here (a line that came with a thought), never anything a player typed.
+function NpcBrain.say(player: Player, npcId: string, message: string, scene: Scene, speaker: string?, said: string?): Reply?
 	if type(message) ~= "string" or #message == 0 or #message > MAX_MESSAGE_LENGTH then
 		return nil
 	end
@@ -203,6 +205,7 @@ function NpcBrain.say(player: Player, npcId: string, message: string, scene: Sce
 		message = cleanMessage,
 		scene = scene,
 		speaker = speaker or "self",
+		said = if type(said) == "string" and said ~= "" and #said <= 300 then said else nil,
 	})
 	if not data or status ~= 200 then
 		return nil
