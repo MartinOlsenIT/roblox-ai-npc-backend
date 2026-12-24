@@ -439,12 +439,37 @@ test('a thought that was cut off is thrown away, and the one before it stays', a
 });
 
 test('every answer gets room to be whole, since output nobody sees counts too', async () => {
-  answer = { ...thinks(), npc_act: { say: 'Aye.', action: 'none', target: 'nobody' }, write_memory: { event_type: 'talked', mood: 'calm', importance: 2, note: 'We spoke.' } };
+  answer = { ...thinks(), npc_act: { say: 'Aye.', action: 'none', target: 'nobody' }, write_memory: { event_type: 'talked_with', mood: 'calm', importance: 2, note: 'We spoke.' } };
   await think();
   await talkTo('Aud', 'Good evening.');
   await post('/npc/end-conversation', { ...me, npcId: 'villager_Aud', gameDay: 3 });
   assert.deepEqual(calls.map((c) => c.tool_choice.name), ['npc_think', 'npc_act', 'write_memory']);
   for (const call of calls) assert.ok(call.max_tokens >= 1000, `${call.tool_choice.name} got ${call.max_tokens}`);
+});
+
+test('two that think in the same blink are not told that the day is used up', async () => {
+  // Clocks of two requests can pass each other on the way to the database.
+  const today = new Date().toISOString().slice(0, 10);
+  const ahead = Date.now() + 5000;
+  for (const key of ['tp:4242', 'think_global', 'e:4242']) {
+    await db.prepare('INSERT INTO rate_limits (key, last_at, day, count) VALUES (?, ?, ?, 1)').bind(key, ahead, today).run();
+  }
+  const r = await think();
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  answer = { npc_act: { say: 'Aye.', action: 'none', target: 'nobody' }, write_memory: { event_type: 'talked_with', mood: 'calm', importance: 2, note: 'We spoke.' } };
+  await talkTo('Aud', 'Good evening.');
+  assert.equal((await post('/npc/end-conversation', { ...me, npcId: 'villager_Aud', gameDay: 3 })).body.saved, true);
+  // The latest moment stays, so the clock in the table never runs backwards.
+  assert.deepEqual(await rows("SELECT key, last_at, count FROM rate_limits WHERE key IN ('tp:4242', 'think_global', 'e:4242') ORDER BY key"),
+    [{ key: 'e:4242', last_at: ahead, count: 2 }, { key: 'think_global', last_at: ahead, count: 2 }, { key: 'tp:4242', last_at: ahead, count: 2 }]);
+});
+
+test('the rest between two thoughts of one villager still holds', async () => {
+  const r = await send(strict, '/npc/think', thinkBody());
+  assert.equal(r.status, 200);
+  const again = await send(strict, '/npc/think', thinkBody());
+  assert.equal(again.status, 429);
+  assert.equal((await again.json()).reason, 'cooldown');
 });
 
 test('a villager remembers what they have told, and what they were answered', async () => {

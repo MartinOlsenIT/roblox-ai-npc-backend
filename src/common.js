@@ -149,16 +149,21 @@ export async function logSecurity(env, kind, detail, sessionId, playerId) {
 // least `cooldownMs` between two". Checked and counted in one statement, so two
 // requests at the same moment can never both take the last one. Returns how many
 // are used today, or 0 if there was none left to take.
+//
+// Two requests in the same blink can reach the database in the other order than
+// their clocks say. Without a cooldown the time is therefore not asked about at
+// all, or the later one would be refused as if the day were used up. The latest
+// moment is the one that is kept.
 export async function takeAllowance(env, key, { daily, cooldownMs = 0 }) {
   if (!(daily > 0)) return 0;
   const row = await env.DB.prepare(
     `INSERT INTO rate_limits (key, last_at, day, count) VALUES (?, ?, ?, 1)
      ON CONFLICT(key) DO UPDATE SET
        count = CASE WHEN day = excluded.day THEN count + 1 ELSE 1 END,
-       day = excluded.day, last_at = excluded.last_at
-     WHERE excluded.last_at - last_at >= ? AND (day <> excluded.day OR count < ?)
+       day = excluded.day, last_at = MAX(last_at, excluded.last_at)
+     WHERE (? <= 0 OR excluded.last_at - last_at >= ?) AND (day <> excluded.day OR count < ?)
      RETURNING count`,
-  ).bind(key, Date.now(), todayUtc(), cooldownMs, daily).first();
+  ).bind(key, Date.now(), todayUtc(), cooldownMs, cooldownMs, daily).first();
   return row === null ? 0 : row.count;
 }
 
