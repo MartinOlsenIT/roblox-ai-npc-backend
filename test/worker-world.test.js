@@ -229,6 +229,7 @@ test('Hel and the gods the game can raise are known as who they are', async () =
     assert.doesNotMatch(prompt(), /is the newcomer/);
     // Known at sight, and not shut out by the list of who lives here.
     assert.match(prompt(), /you know at once who (he|she) is, as anybody here would/);
+    assert.match(prompt(), /small talk too, your answer shows that you know a god stands there/);
     assert.match(prompt(), /Whoever stands before you may be from outside, a god too/);
   }
   assert.equal((await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'Hm?', speaker: 'baldr', scene: { place: 'well', targets: ['player'], gameDay: 3 } })).status, 400);

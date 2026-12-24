@@ -34,7 +34,8 @@ export const EVENT_TYPES = [
 // Thor himself", villagers greeted him as a stranger whose name they did not know.
 const inOwnShape = (who, he = 'he', him = 'him') => `The one speaking to you is ${who}. This is not the newcomer and nobody from the village. ` +
   `You can see that this is no human, and you know at once who ${he} is, as anybody here would: you do not take ${him} for a stranger, ` +
-  `and you do not ask ${him} for a name. How you meet a god is for your own faith and temper to decide.`;
+  `and you do not ask ${him} for a name. Whatever ${he} says to you, small talk too, your answer shows that you know a god stands there: ` +
+  `by the name, by awe, by fear or by defiance. Which of them is for your own faith and temper to decide.`;
 
 const voiceOf = (god) => `Nobody stands before you. ${god}, to whom you prayed, speaks inside your head. You are sure that it is ${god}, and you are on your knees.`;
 
