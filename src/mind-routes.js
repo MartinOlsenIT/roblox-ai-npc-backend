@@ -20,8 +20,8 @@ import {
   answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord,
 } from './minds.js';
 import { GODS } from './world.js';
-import { worldStatements, toNews, toStory } from './world-routes.js';
-import { worldLines, shakenByNews } from './news.js';
+import { worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople } from './world-routes.js';
+import { worldLines, shakenByNews, villageLines, PLACES_KEPT } from './news.js';
 
 const MEMORIES_IN_A_THOUGHT = 5;
 const PRAYERS_IN_A_THOUGHT = 2;
@@ -93,7 +93,7 @@ export async function handleThink(env, body, path) {
   if (!(await takeAllowance(env, 'think_global', { daily: limits.thinkGlobalDaily }))) return slower('global_daily', 3600);
   const pace = Math.max(budget.pace, playerPace(mine));
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -117,6 +117,7 @@ export async function handleThink(env, body, path) {
        ) AS at`,
     ).bind(sessionId, npcId, playerId, sessionId, npcId, playerId),
     ...worldStatements(env, sessionId),
+    placesStatement(env, sessionId),
   ])).map((r) => r.results);
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
@@ -158,7 +159,11 @@ export async function handleThink(env, body, path) {
           .map((p) => ({ god: p.god, kind: p.kind, gameDay: p.game_day })),
         canPray,
         spokeLately,
-        world: worldLines({ news, story: storyRows.map(toStory), today: scene.gameDay, npcId }),
+        world: [
+          // (the places are in the scene already: here only who is who)
+          ...villageLines({ people: otherPeople(npcRows, npcId) }),
+          ...worldLines({ news, story: storyRows.map(toStory), today: scene.gameDay, npcId }),
+        ],
       }),
     }],
     tool: 'npc_think',
@@ -182,6 +187,10 @@ export async function handleThink(env, body, path) {
     env.DB.prepare('DELETE FROM tellings WHERE session_id = ? AND speaker = ? AND told_on IS NULL').bind(sessionId, npcId),
     env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(stamp, sessionId),
   ];
+  // The world's named places, kept for the talks. Written only when they have changed.
+  const placeList = JSON.stringify(scene.places.filter((id) => id !== 'home').slice(0, PLACES_KEPT));
+  const placesChanged = placeList !== JSON.stringify(readPlaces(placeRows));
+
 
   const spoken = thought.steps.filter((s) => s.do === 'talk_to');
   for (const step of spoken) {
@@ -201,9 +210,16 @@ export async function handleThink(env, body, path) {
     ).bind(sessionId, npcId, god, kind, words, scene.gameDay, stamp, sessionId));
   }
 
+  const firstExtra = writes.length;
+  if (placesChanged) {
+    writes.push(env.DB.prepare(
+      `INSERT INTO places (session_id, list, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(session_id) DO UPDATE SET list = excluded.list, updated_at = excluded.updated_at`,
+    ).bind(sessionId, placeList, stamp));
+  }
   const done = (await env.DB.batch(writes)).map((r) => r.results);
   if (done[0].length === 0) return sessionOver(); // the player left while Claude was thinking
-  const ids = done.slice(3).map((r) => r[0].id);
+  const ids = done.slice(3, firstExtra).map((r) => r[0].id);
   spoken.forEach((step, i) => { step.tellId = ids[i]; });
 
   return json({

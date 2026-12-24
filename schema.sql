@@ -173,3 +173,11 @@ CREATE TABLE IF NOT EXISTS story (
   created_at  INTEGER NOT NULL,
   UNIQUE (session_id, checkpoint)
 );
+
+-- The named places of a world, as the game last told them with a thought. A talk
+-- needs them too, so that a villager who is asked the way points to a real place.
+CREATE TABLE IF NOT EXISTS places (
+  session_id  TEXT PRIMARY KEY,
+  list        TEXT NOT NULL,           -- JSON, a list of place ids
+  updated_at  INTEGER NOT NULL
+);

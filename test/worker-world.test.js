@@ -59,7 +59,7 @@ const say = (message = 'What news?') => post('/npc/message', {
   ...me, npcId: 'villager_Ketil', message, scene: { place: 'well', targets: ['player'], gameDay: 3 },
 });
 const prompt = () => calls.at(-1).messages.at(-1).content;
-const TABLES = ['sessions', 'npcs', 'turns', 'memories', 'rate_limits', 'security_log', 'minds', 'tellings', 'prayers', 'faith', 'talks', 'spend', 'happenings', 'story'];
+const TABLES = ['places', 'sessions', 'npcs', 'turns', 'memories', 'rate_limits', 'security_log', 'minds', 'tellings', 'prayers', 'faith', 'talks', 'spend', 'happenings', 'story'];
 
 beforeEach(async () => {
   calls = [];
@@ -176,4 +176,21 @@ test('a world keeps its newest news only', async () => {
   const left = await db.prepare("SELECT COUNT(*) AS n, MIN(text) AS first FROM happenings WHERE session_id = 's_4242'").first();
   assert.equal(left.n, 400);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM happenings WHERE text = 'old 0'").first()).n, 0);
+});
+
+test('a villager knows who lives here, and after a thought also which places have a name', async () => {
+  await post('/npc/register', { ...me, npcId: 'villager_Hallvard', name: 'Hallvard', kind: 'mortal', core: { job: "jarl's steward" } });
+  await think();
+  assert.match(prompt(), /<people>\n- Hallvard: jarl's steward\n<\/people>/);
+  assert.doesNotMatch(prompt(), /- Ketil: net mender/);
+  assert.deepEqual(JSON.parse((await db.prepare("SELECT list FROM places WHERE session_id = 's_4242'").first()).list), ['well', 'boathouse']);
+  await say('Where is the smith?');
+  assert.match(prompt(), /<people>\n- Hallvard: jarl's steward\n<\/people>\nPlaces here that have a name: the well, the boathouse, and each household's own home\./);
+  assert.match(prompt(), /Never make up a person/);
+  // The same places again: nothing is written. New ones: the list follows.
+  const at = (await db.prepare("SELECT updated_at FROM places WHERE session_id = 's_4242'").first()).updated_at;
+  await think();
+  assert.equal((await db.prepare("SELECT updated_at FROM places WHERE session_id = 's_4242'").first()).updated_at, at);
+  await think({ places: ['well', 'smithy', 'home'] });
+  assert.deepEqual(JSON.parse((await db.prepare("SELECT list FROM places WHERE session_id = 's_4242'").first()).list), ['well', 'smithy']);
 });

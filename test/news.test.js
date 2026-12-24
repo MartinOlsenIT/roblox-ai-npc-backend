@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NEWS_LIMITS, validateNewsRequest, validateStoryRequest, validateHistoryRequest,
-  pickNews, whenWord, shakenByNews, worldLines, onMind,
+  pickNews, whenWord, shakenByNews, worldLines, onMind, villageLines,
 } from '../src/news.js';
 
 const me = { sessionId: 's_1', playerId: '1' };
@@ -108,4 +108,15 @@ test('in a talk they know it all, but only the heavy and fresh is theirs to brin
   const light = worldLines({ news: [row(3, 5, 3, { text: 'Ravens over the hall.' })], today: 3, talk: true }).join('\n');
   assert.doesNotMatch(light, /<news>/);
   assert.match(light, /<old_news>/);
+});
+
+test('who lives here and which places have a name', () => {
+  assert.deepEqual(villageLines({}), []);
+  const lines = villageLines({
+    people: [{ name: 'Ketil', job: 'smith', worksAt: '' }, { name: 'Aud <b>', job: 'pedlar', worksAt: 'the landing' }, { name: 'Tove', job: '' }],
+    places: ['the_well', 'home', 'the_longhouse', 'north_gate', 'the_well'],
+  }).join('\n');
+  assert.match(lines, /<people>\n- Ketil: smith\n- Aud b: pedlar, at the landing\n- Tove\n<\/people>/);
+  assert.match(lines, /Places here that have a name: the well, the longhouse, the north gate, and each household's own home\./);
+  assert.match(lines, /Never make up a person, a name, a house, a workshop or a road\./);
 });

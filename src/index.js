@@ -36,8 +36,10 @@ import {
 } from './common.js';
 import { MIND_LIMITS } from './minds.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer } from './mind-routes.js';
-import { handleWorldEvent, handleStory, handleHistory, worldStatements, toNews, toStory } from './world-routes.js';
-import { worldLines } from './news.js';
+import {
+  handleWorldEvent, handleStory, handleHistory, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople,
+} from './world-routes.js';
+import { worldLines, villageLines } from './news.js';
 
 const MAX_BODY_CHARS = 8000;
 const TURNS_SENT_TO_CLAUDE = 6;   // short-term memory: last 3 exchanges
@@ -189,7 +191,7 @@ async function handleMessage(env, body, path) {
     await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).run();
   }
 
-  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows] = await Promise.all([
+  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows] = await Promise.all([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT ?`,
@@ -199,12 +201,13 @@ async function handleMessage(env, body, path) {
     ).bind(sessionId, npcId, TURNS_SENT_TO_CLAUDE).all(),
     env.DB.prepare('SELECT mood, thought FROM minds WHERE session_id = ? AND npc_id = ? AND updated_at > ?')
       .bind(sessionId, npcId, Date.now() - MIND_LIMITS.freshMs).first(),
-    env.DB.prepare('SELECT npc_id, name FROM npcs WHERE session_id = ?').bind(sessionId).all(),
+    env.DB.prepare('SELECT npc_id, name, core FROM npcs WHERE session_id = ?').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT listener, say, reply FROM tellings
        WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?`,
     ).bind(sessionId, npcId, TOLD_SENT_TO_CLAUDE).all(),
     ...worldStatements(env, sessionId).map((q) => q.all()),
+    placesStatement(env, sessionId).all(),
   ]);
 
   const memories = pickMemories(memoryRows.results.map(toMemory), {
@@ -223,7 +226,10 @@ async function handleMessage(env, body, path) {
         names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])),
         told: toldRows.results.reverse(),
         said: opening,
-        world: worldLines({ news: newsRows.results.map(toNews), story: storyRows.results.map(toStory), today: scene.gameDay, talk: true }),
+        world: [
+          ...villageLines({ people: otherPeople(nameRows.results, npcId), places: readPlaces(placeRows.results) }),
+          ...worldLines({ news: newsRows.results.map(toNews), story: storyRows.results.map(toStory), today: scene.gameDay, talk: true }),
+        ],
       }),
     }],
     tool: 'npc_act',

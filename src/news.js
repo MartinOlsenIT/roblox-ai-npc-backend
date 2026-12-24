@@ -151,3 +151,32 @@ export function worldLines({ news = [], story = [], today, npcId = '', talk = fa
   }
   return lines;
 }
+
+// Who lives here and what they do, and which places have a name. Without this a
+// villager who is asked the way makes up a smith, a smithy and the road to it,
+// and the next villager makes up another.
+// people: [{ name, job, worksAt }] (not the one who is asked). places: ids.
+export function villageLines({ people = [], places = [] }) {
+  const lines = [];
+  const known = people.filter((p) => p.name).slice(0, 40);
+  if (known.length) {
+    lines.push('The people of this village. You know them all, and there is nobody else here:', '<people>');
+    for (const p of known) {
+      const what = [noTags(p.job || ''), p.worksAt ? `at ${noTags(p.worksAt)}` : ''].filter(Boolean).join(', ');
+      lines.push(`- ${noTags(p.name)}${what ? `: ${what}` : ''}`);
+    }
+    lines.push('</people>');
+  }
+  const named = [...new Set(places.filter((id) => id !== 'home').map((id) => noTags(String(id)).replace(/^the_/, '').replace(/_/g, ' ')))].slice(0, 16);
+  if (named.length) lines.push(`Places here that have a name: ${named.map((n) => `the ${n}`).join(', ')}, and each household's own home.`);
+  if (lines.length) {
+    lines.push(
+      'When you speak of a person or show the way, use only these people and these places, or say where you last ' +
+      'saw somebody, or that you do not know. Never make up a person, a name, a house, a workshop or a road.',
+      '',
+    );
+  }
+  return lines;
+}
+
+export const PLACES_KEPT = 16;

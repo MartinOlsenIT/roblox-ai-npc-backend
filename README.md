@@ -164,6 +164,11 @@ of the villagers, by its weight, and always the same ones. In a talk a villager 
 all of it, but brings up by themselves only what is heavy and at most a day old; the
 rest they speak of when asked for news.
 
+Every thought and talk also lists who lives in the village and what they do (from
+each character's `job`, and `works_at` if the game registers one), and a talk lists the
+named places the game last sent with a thought. A villager who is asked the way then
+points to real people and places instead of making some up.
+
 `/world/story` takes `checkpoint` (an id), `title`, `gameDay`, and if wanted `knows`:
 one or two sentences on what that step changes for the people of the village. A
 checkpoint is reached once; sending it again changes nothing. The villagers have the

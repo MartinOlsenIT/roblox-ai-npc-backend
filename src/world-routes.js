@@ -21,6 +21,25 @@ export function worldStatements(env, sessionId) {
   ];
 }
 
+// The named places of this world (told by the game with each thought).
+export const placesStatement = (env, sessionId) => env.DB.prepare('SELECT list FROM places WHERE session_id = ?').bind(sessionId);
+export function readPlaces(rows) {
+  try {
+    const list = rows.length ? JSON.parse(rows[0].list) : [];
+    return Array.isArray(list) ? list.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+// Everybody but the one who is asked, with what they do.
+export function otherPeople(npcRows, npcId) {
+  return npcRows.filter((r) => r.npc_id !== npcId).map((r) => {
+    let core = {};
+    try { core = JSON.parse(r.core) || {}; } catch { /* a core that cannot be read says nothing */ }
+    return { name: r.name, job: typeof core.job === 'string' ? core.job : '', worksAt: typeof core.works_at === 'string' ? core.works_at : '' };
+  });
+}
+
 export const toNews = (r) => ({ id: r.id, text: r.text, place: r.place, weight: r.weight, far: r.far === 1, gameDay: r.game_day });
 export const toStory = (r) => ({ knows: r.knows, gameDay: r.game_day });
 
