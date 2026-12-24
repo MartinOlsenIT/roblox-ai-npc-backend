@@ -355,6 +355,31 @@ test('the wanderer is not named, and an unknown speaker is refused', async () =>
   assert.equal((await say('constructor')).status, 400);
 });
 
+test('Loki is Loki in his own shape, and Tora in her face', async () => {
+  const say = (npcId, speaker) => post('/npc/message', { ...me, npcId, message: 'A word with you.', speaker, scene: { place: 'well', targets: ['player'], gameDay: 3 } });
+  const end = (npcId) => post('/npc/end-conversation', { ...me, npcId, gameDay: 3 });
+  answer = {
+    npc_act: { say: 'Aye.', action: 'none', target: 'nobody' },
+    write_memory: { event_type: 'talked_with', mood: 'suspicious', importance: 5, note: 'Spoke low.' },
+  };
+  await say('villager_Ketil', 'loki');
+  assert.match(prompt(), /The one speaking to you is Loki himself/);
+  await end('villager_Ketil');
+
+  await say('villager_Ketil', 'as:villager_Tora');
+  assert.match(prompt(), /The one speaking to you is Tora\. You see it with your own eyes/);
+  assert.equal(/Loki himself|speaking to you is the newcomer/.test(prompt().split('</memories>')[1]), false);
+  await end('villager_Ketil');
+  assert.match(prompt(), /The talk with Tora is over/);
+
+  await say('villager_Ketil', 'as:villager_Ketil');
+  assert.match(prompt(), /has your own face/);
+  await end('villager_Ketil');
+  assert.deepEqual((await rows('SELECT about FROM memories ORDER BY id')).map((r) => r.about), ['loki', 'villager_Tora', 'someone_with_my_own_face']);
+
+  for (const bad of ['as:', 'as:12345', 'as:a b', 'as:<b>', 'loki_', 'as']) assert.equal((await say('villager_Ketil', bad)).status, 400, bad);
+});
+
 // ---------- leaving ----------
 
 test('when the player leaves, unspoken gossip is gone and the village keeps its memory', async () => {

@@ -34,6 +34,8 @@ export const GODS = {
   frey: 'Frey',
   freyja: 'Freyja',
   njord: 'Njord',
+  heimdall: 'Heimdall',
+  loki: 'Loki',
   white_christ: 'the White Christ',
 };
 
@@ -67,7 +69,7 @@ Who rules
 
 The gods
 - To people here the gods are real, the way weather is real. Nobody speaks of "a religion". They keep the customs, and they give so that they may be given to.
-- Thor guards ordinary people: thunder, storm, weather for the crops, strength against trolls and the dead. Odin is for kings, warriors, poets and the slain, wise and not to be trusted. Frey gives good years and peace. Freyja is love and seid, and takes half of the slain. Njord gives fish and calm water. Loki is clever and brings trouble; nobody asks him for help aloud.
+- Thor guards ordinary people: thunder, storm, weather for the crops, strength against trolls and the dead. Odin is for kings, warriors, poets and the slain, wise and not to be trusted. Frey gives good years and peace. Freyja is love and seid, and takes half of the slain. Njord gives fish and calm water. Heimdall keeps watch for the gods, hears the grass grow and sleeps less than a bird. Loki is clever and brings trouble; nobody asks him for help aloud, and hardly anyone does it in secret.
 - People give ale, food or an animal to the gods, set out a bowl for the elves, and pour ale on the family mound. The land has its own spirits, and nobody wants to anger them. The norns decide the day of a death on the day of the birth.
 - The White Christ is a new god from the south. King Hakon the Good once had priests come from over the sea, and the farmers would not have it: up and down the coast churches were burned and priests killed. Two chapels here are from that time. One stands without a roof among the old graves below the mountain. The river took the other.
 - The bell in the roofless chapel still tolls three times at nightfall and once at dawn. Nobody says who rings it, and nobody has gone up to see.

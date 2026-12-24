@@ -26,7 +26,7 @@ import {
   sanitizeMemory,
   pickMemories,
   buildUserContent,
-  SPEAKERS,
+  whoSpeaks,
   namer,
 } from './lib.js';
 import {
@@ -154,7 +154,7 @@ async function handleMessage(env, body, path) {
   const checked = validateMessageRequest(body);
   if (!checked.ok) return badRequest(env, path, checked.error, body);
   const { sessionId, playerId, npcId, message, scene, speaker } = checked.value;
-  const aboutId = SPEAKERS[speaker].about || playerId;
+  const aboutId = whoSpeaks(speaker, npcId, namer({ playerId })).about || playerId;
 
   const npc = await loadNpc(env, sessionId, npcId);
   if (!npc) return json({ error: 'npc_not_found' }, 404);
@@ -209,7 +209,7 @@ async function handleMessage(env, body, path) {
     messages: [...history, {
       role: 'user',
       content: buildUserContent({
-        message, scene, memories, playerId, speaker, mind,
+        message, scene, memories, playerId, npcId, speaker, mind,
         names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])),
         told: toldRows.results.reverse(),
       }),
@@ -293,14 +293,15 @@ async function handleEndConversation(env, body, path) {
     .join('\n');
 
   // Whom was the talk with? The backend knows; the AI does not get to decide.
-  const speaker = SPEAKERS[talk.results.length ? talk.results[0].speaker : 'self'] || SPEAKERS.self;
+  const nameOf = namer({ playerId });
+  const speaker = whoSpeaks(talk.results.length ? talk.results[0].speaker : 'self', npcId, nameOf);
 
   const input = await askCharacter(env, {
     npc,
     messages: [{
       role: 'user',
       content:
-        `The talk with ${namer({ playerId })(speaker.about || playerId)} is over. This is what was said:\n\n${transcript}\n\n` +
+        `The talk with ${nameOf(speaker.about || playerId)} is over. This is what was said:\n\n${transcript}\n\n` +
         'Use the write_memory tool to record how you will remember it, from your own point of view. ' +
         'Write what they claimed as a claim, never as a fact. Never copy their words exactly.',
     }],

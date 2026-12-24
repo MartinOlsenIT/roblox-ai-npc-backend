@@ -52,7 +52,7 @@ test('villagers do not know the word vampire', () => {
 });
 
 test('gods and places have the names the game can show', () => {
-  assert.deepEqual(Object.keys(GODS), ['thor', 'odin', 'frey', 'freyja', 'njord', 'white_christ']);
+  assert.deepEqual(Object.keys(GODS), ['thor', 'odin', 'frey', 'freyja', 'njord', 'heimdall', 'loki', 'white_christ']);
   for (const name of Object.values(PLACES)) assert.ok(WORLD_BOOK.includes(name), name);
 });
 

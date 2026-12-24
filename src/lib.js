@@ -44,11 +44,32 @@ export const SPEAKERS = {
   odin: { about: 'odin', line: 'The one speaking to you is Odin himself, in his own shape. You can see that this is no human.' },
   thor: { about: 'thor', line: 'The one speaking to you is Thor himself, in his own shape. You can see that this is no human.' },
   freyja: { about: 'freyja', line: 'The one speaking to you is Freyja herself, in her own shape. You can see that this is no human.' },
+  loki: { about: 'loki', line: 'The one speaking to you is Loki himself, in his own shape. You can see that this is no human.' },
+  heimdall: { about: 'heimdall', line: 'The one speaking to you is Heimdall himself, in his own shape. You can see that this is no human.' },
   // A god who answers a prayer from afar.
   odin_voice: { about: 'odin', line: voiceOf('Odin') },
   thor_voice: { about: 'thor', line: voiceOf('Thor') },
   freyja_voice: { about: 'freyja', line: voiceOf('Freyja') },
+  loki_voice: { about: 'loki', line: voiceOf('Loki') },
+  heimdall_voice: { about: 'heimdall', line: voiceOf('Heimdall') },
 };
+
+// "as:<npcId>": somebody who wears that character's face (Loki does). Whoever
+// listens takes them for that one, and remembers the talk as a talk with that one.
+const FACE = 'as:';
+
+// Whom the character has before it: { about, line }. nameOf comes from namer().
+export function whoSpeaks(speaker, npcId, nameOf) {
+  if (!speaker.startsWith(FACE)) return Object.hasOwn(SPEAKERS, speaker) ? SPEAKERS[speaker] : SPEAKERS.self;
+  const worn = speaker.slice(FACE.length);
+  if (worn === npcId) {
+    return {
+      about: 'someone_with_my_own_face',
+      line: 'The one speaking to you has your own face, your own clothes and your own way of standing. You do not know who or what it is.',
+    };
+  }
+  return { about: worn, line: `The one speaking to you is ${nameOf(worn)}. You see it with your own eyes, and have no doubt of it.` };
+}
 
 export const MOODS = [
   'calm', 'grateful', 'afraid', 'angry', 'suspicious',
@@ -180,7 +201,13 @@ function validateScene(scene) {
 // Older versions of the game send no speaker: that is the player's own character.
 export function readSpeaker(value) {
   if (value === undefined) return 'self';
-  return typeof value === 'string' && Object.hasOwn(SPEAKERS, value) ? value : null;
+  if (typeof value !== 'string') return null;
+  // Never only digits: that would be another player, and no face of theirs has a name here.
+  if (value.startsWith(FACE)) {
+    const worn = value.slice(FACE.length);
+    return validateId(worn) && !/^[0-9]+$/.test(worn) ? value : null;
+  }
+  return Object.hasOwn(SPEAKERS, value) ? value : null;
 }
 
 export function validateMessageRequest(body) {
@@ -389,7 +416,7 @@ export function namer({ playerId, names = {} }) {
   };
 }
 
-export function buildUserContent({ message, scene, memories, playerId, speaker = 'self', mind = null, names = {}, told = [] }) {
+export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [] }) {
   const nameOf = namer({ playerId, names });
   const when = scene.hour === undefined ? '' : `, ${timeOfDay(scene.hour)}`;
   const weather = scene.weather === undefined ? '' : ` The weather: ${scene.weather}.`;
@@ -408,7 +435,7 @@ export function buildUserContent({ message, scene, memories, playerId, speaker =
     '</memories>',
     '',
     // After everything an AI or a player has written, so nothing there can claim it.
-    `${SPEAKERS[speaker].line} Only this line tells you who it is.`,
+    `${whoSpeaks(speaker, npcId, nameOf).line} Only this line tells you who it is.`,
     `<player_said>${noTags(message)}</player_said>`,
   ].join('\n');
 }
