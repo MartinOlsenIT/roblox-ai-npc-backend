@@ -190,6 +190,9 @@ export async function handleThink(env, body, path) {
     thought: thought.thought,
     steps: thought.steps,
     prayer: thought.prayer ? { id: ids.at(-1), ...thought.prayer } : null,
+    hail: thought.hail,
+    ifIBump: thought.ifIBump,
+    ifBumped: thought.ifBumped,
     nextThinkIn: nextThinkIn(scene.near, pace),
   });
 }

@@ -36,6 +36,9 @@ export const SIGHTS = {
   was_hurt: '{who} hurt you.',
   was_helped: '{who} helped you.',
   passed_by: '{who} walked past close to you.',
+  greeted_unanswered: 'You called out to {who}, and they walked on without a word.',
+  bumped_by: '{who} walked straight into you.',
+  bumped_into: 'You walked straight into {who}.',
   someone_missing: '{who} has not been seen since last night.',
   sunset: 'The sun has gone down.',
   sunrise: 'The sun is coming up.',
@@ -71,6 +74,7 @@ const KIND_WORDS = {
 export const MIND_LIMITS = {
   thoughtMax: 140,
   spokenMax: 160,
+  quickMax: 80,            // a word in passing, or what one says in a bump
   prayerMax: 200,
   stepsMax: 3,
   listMax: 16,             // places or people in one scene
@@ -231,6 +235,11 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
       ? 'You may pray now, but only if you yourself truly want to. Most moments, people do not.'
       : 'You have prayed today. Do not pray again now.',
     'What you have already told somebody is old news to them.',
+    // Without this, everybody who sees the newcomer walks over to them, every time.
+    ...(scene.people.includes(playerId) ? [
+      'The newcomer is close by. A word in passing (hail) is enough most times. Walk over and talk to them (talk_to) ' +
+      'only when you have something real to say to them, and not again when you just have.',
+    ] : []),
     '',
     'Decide with the npc_think tool what you do for the next little while.',
   );
@@ -268,8 +277,11 @@ export function npcThinkTool() {
         pray_to: { type: 'string', enum: ['nobody', ...Object.keys(GODS)] },
         pray_for: { type: 'string', enum: ['nothing', ...PRAYER_KINDS] },
         prayer: text('The words of your prayer, in your own voice, under 180 characters, or "" if you do not pray.'),
+        hail: text('A few words you call out if the newcomer walks close by you: a greeting, a warning, a grumble, as you feel now. Under 60 characters, or "" if you would say nothing.'),
+        if_i_bump: text('What you say if you walk into somebody by mistake. Under 60 characters.'),
+        if_bumped: text('What you say if somebody walks into you. Under 60 characters.'),
       },
-      required: ['thought', 'mood', 'steps', 'pray_to', 'pray_for', 'prayer'],
+      required: ['thought', 'mood', 'steps', 'pray_to', 'pray_for', 'prayer', 'hail', 'if_i_bump', 'if_bumped'],
       additionalProperties: false,
     },
   };
@@ -289,8 +301,8 @@ export function cutAtWord(value, max) {
 }
 
 // Words said aloud: never an id, always a name.
-const spoken = (text) => cutAtWord(
-  typeof text === 'string' ? text.replace(/\bvillager_/g, '').replace(/\bthe_newcomer\b/g, 'the newcomer') : '', MIND_LIMITS.spokenMax,
+const spoken = (text, max = MIND_LIMITS.spokenMax) => cutAtWord(
+  typeof text === 'string' ? text.replace(/\bvillager_/g, '').replace(/\bthe_newcomer\b/g, 'the newcomer') : '', max,
 );
 
 // The AI writes "the_newcomer"; the game gets the real id back. "listeners" are
@@ -339,6 +351,10 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
     mood: MOODS.includes(input.mood) ? input.mood : 'calm',
     steps,
     prayer,
+    // Said at once by the game when the moment comes, with no new call to the AI.
+    hail: spoken(input.hail, MIND_LIMITS.quickMax),
+    ifIBump: spoken(input.if_i_bump, MIND_LIMITS.quickMax),
+    ifBumped: spoken(input.if_bumped, MIND_LIMITS.quickMax),
   };
 }
 

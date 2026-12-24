@@ -96,7 +96,7 @@ test('a villager thinks and gets something to do', async () => {
   assert.deepEqual(r.body, {
     mood: 'calm', thought: 'The nets are torn.',
     steps: [{ do: 'work', at: 'boathouse', with: null, say: '', reply: '', about: null }],
-    prayer: null, nextThinkIn: 45,
+    prayer: null, hail: '', ifIBump: '', ifBumped: '', nextThinkIn: 45,
   });
   assert.match(prompt(), /Aud \(weaver, gossipy\)/);
 });
@@ -470,6 +470,54 @@ test('the rest between two thoughts of one villager still holds', async () => {
   const again = await send(strict, '/npc/think', thinkBody());
   assert.equal(again.status, 429);
   assert.equal((await again.json()).reason, 'cooldown');
+});
+
+// ---------- small meetings: a word in passing, a bump, and the choice to answer ----------
+
+test('a thought carries a word in passing and words for a bump, cleaned like all speech', async () => {
+  answer = thinks({ hail: 'Evening, the_newcomer. *nods*', if_i_bump: 'Forgive me, I did not see you there.', if_bumped: 'Mind your feet! ' + 'x'.repeat(200) });
+  const r = await think();
+  assert.equal(r.body.hail, 'Evening, the newcomer.');
+  assert.equal(r.body.ifIBump, 'Forgive me, I did not see you there.');
+  assert.ok(r.body.ifBumped.startsWith('Mind your feet!') && r.body.ifBumped.length <= 80, r.body.ifBumped);
+  // An older answer without them is no fault.
+  answer = thinks();
+  const plain = (await think()).body;
+  assert.deepEqual([plain.hail, plain.ifIBump, plain.ifBumped], ['', '', '']);
+});
+
+test('a villager is told that a word in passing is enough for the newcomer, only when the newcomer is near', async () => {
+  await think();
+  assert.match(prompt(), /A word in passing \(hail\) is enough most times/);
+  await think({}, { people: ['villager_Aud'] });
+  assert.equal(/A word in passing/.test(prompt()), false);
+});
+
+test('a villager knows of a greeting that got no answer and of a bump', async () => {
+  await think({}, { sights: [{ what: 'greeted_unanswered', who: '4242' }, { what: 'bumped_by', who: '4242' }, { what: 'bumped_into', who: 'villager_Aud' }] });
+  assert.match(prompt(), /- You called out to the newcomer, and they walked on without a word\./);
+  assert.match(prompt(), /- the newcomer walked straight into you\./);
+  assert.match(prompt(), /- You walked straight into Aud\./);
+});
+
+test('a talk the villager began knows what the villager said first, all the way to the memory', async () => {
+  answer = { npc_act: { say: 'Cold enough to crack stone.', action: 'none', target: 'nobody' }, write_memory: { event_type: 'talked_with', mood: 'calm', importance: 2, note: 'We spoke.' } };
+  assert.equal((await talkTo('Aud', 'Evening to you too.', { said: 'Evening, <stranger>. *nods*' })).status, 200);
+  assert.match(prompt(), /You spoke to them first, a moment ago\. You said: "Evening, stranger\."/);
+  // later in the same talk the opening line is still there, and is not taken twice
+  await talkTo('Aud', 'Is it always this cold?', { said: 'Something else.' });
+  const first = calls.at(-1).messages[0].content;
+  assert.match(first, /You spoke first\. You said: "Evening, stranger\."/);
+  assert.match(first, /<player_said>Evening to you too\.<\/player_said>/);
+  assert.equal(/Something else/.test(JSON.stringify(calls.at(-1).messages)), false);
+  await post('/npc/end-conversation', { ...me, npcId: 'villager_Aud', gameDay: 3 });
+  assert.match(prompt(), /You spoke first and said: Evening, stranger\.\nThey said: <player_said>Evening to you too\.<\/player_said>/);
+});
+
+test('what the villager said first must be a short text', async () => {
+  assert.equal((await talkTo('Aud', 'Hello.', { said: 7 })).status, 400);
+  assert.equal((await talkTo('Aud', 'Hello.', { said: 'x'.repeat(301) })).status, 400);
+  assert.equal(calls.length, 0);
 });
 
 test('a villager remembers what they have told, and what they were answered', async () => {

@@ -27,6 +27,7 @@ import {
   pickMemories,
   buildUserContent,
   whoSpeaks,
+  openingLine,
   namer,
 } from './lib.js';
 import {
@@ -153,7 +154,7 @@ async function handleRegister(env, body, path) {
 async function handleMessage(env, body, path) {
   const checked = validateMessageRequest(body);
   if (!checked.ok) return badRequest(env, path, checked.error, body);
-  const { sessionId, playerId, npcId, message, scene, speaker } = checked.value;
+  const { sessionId, playerId, npcId, message, scene, speaker, said } = checked.value;
   const aboutId = whoSpeaks(speaker, npcId, namer({ playerId })).about || playerId;
 
   const npc = await loadNpc(env, sessionId, npcId);
@@ -204,6 +205,8 @@ async function handleMessage(env, body, path) {
   });
 
   const history = turnsToMessages(turnRows.results.reverse());
+  // Only the first line of a talk can be an answer to what the character called out.
+  const opening = turnRows.results.length === 0 ? said : '';
   const input = await askCharacter(env, {
     npc,
     messages: [...history, {
@@ -212,6 +215,7 @@ async function handleMessage(env, body, path) {
         message, scene, memories, playerId, npcId, speaker, mind,
         names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])),
         told: toldRows.results.reverse(),
+        said: opening,
       }),
     }],
     tool: 'npc_act',
@@ -241,6 +245,7 @@ async function handleMessage(env, body, path) {
       `INSERT INTO talks (session_id, npc_id, speaker) SELECT ?, ?, ? ${WHILE_HERE}
        ON CONFLICT(session_id, npc_id) DO UPDATE SET speaker = excluded.speaker`,
     ).bind(sessionId, npcId, speaker, sessionId),
+    ...(opening ? [addTurn(env, sessionId, npcId, 'opener', opening, now)] : []),
     addTurn(env, sessionId, npcId, 'player', message, now),
     addTurn(env, sessionId, npcId, 'npc', reply.say || '...', now),
     env.DB.prepare(
@@ -288,7 +293,8 @@ async function handleEndConversation(env, body, path) {
   if (!(await reserveGlobal(env, Date.now(), todayUtc()))) return json({ saved: false });
 
   const transcript = turns
-    .map((t) => (t.role === 'player' ? `They said: <player_said>${t.text}</player_said>` : `You said: ${t.text}`))
+    .map((t) => (t.role === 'player' ? `They said: <player_said>${t.text}</player_said>`
+      : `${t.role === 'opener' ? 'You spoke first and said' : 'You said'}: ${t.text}`))
     .join('\n');
 
   // Whom was the talk with? The backend knows; the AI does not get to decide.
@@ -465,10 +471,13 @@ function addTurn(env, sessionId, npcId, role, text, at) {
 }
 
 // Stored turns become alternating user/assistant messages. The list must
-// start with the player, so a leading NPC line is dropped.
+// start with the player, so a leading NPC line is dropped. What the character
+// said before the player had spoken (role "opener") goes into the player's
+// first message instead.
 function turnsToMessages(turns) {
-  const list = turns[0] && turns[0].role === 'npc' ? turns.slice(1) : turns;
-  return list.map((t) => (t.role === 'player'
-    ? { role: 'user', content: `<player_said>${t.text}</player_said>` }
+  const opener = turns[0] && turns[0].role === 'opener' ? turns[0].text : '';
+  const list = (turns[0] && turns[0].role !== 'player' ? turns.slice(1) : turns).filter((t) => t.role !== 'opener');
+  return list.map((t, i) => (t.role === 'player'
+    ? { role: 'user', content: `${i === 0 && opener ? `${openingLine(opener)}\n` : ''}<player_said>${t.text}</player_said>` }
     : { role: 'assistant', content: t.text }));
 }

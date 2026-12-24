@@ -229,7 +229,11 @@ export function validateMessageRequest(body) {
   if (!scene) return fail('bad scene');
   const speaker = readSpeaker(body.speaker);
   if (!speaker) return fail('bad speaker');
-  return { ok: true, value: { sessionId, playerId, npcId, message: cleanMessage, scene, speaker } };
+  // The character spoke first (a greeting, a word after a bump) and the player answers it.
+  // The game sends back words this backend gave it in a thought.
+  if (body.said !== undefined && (typeof body.said !== 'string' || body.said.length > LIMITS.messageMax)) return fail('bad said');
+  const said = speechOnly(body.said);
+  return { ok: true, value: { sessionId, playerId, npcId, message: cleanMessage, scene, speaker, said } };
 }
 
 export function validateEventRequest(body) {
@@ -422,7 +426,7 @@ export function namer({ playerId, names = {} }) {
   };
 }
 
-export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [] }) {
+export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '' }) {
   const nameOf = namer({ playerId, names });
   const when = scene.hour === undefined ? '' : `, ${timeOfDay(scene.hour)}`;
   const weather = scene.weather === undefined ? '' : ` The weather: ${scene.weather}.`;
@@ -440,11 +444,15 @@ export function buildUserContent({ message, scene, memories, playerId, npcId = '
     ...(mind ? [`- just before this I felt ${mind.mood} and thought: ${noTags(mind.thought)}`] : []),
     '</memories>',
     '',
+    ...(said ? [openingLine(said, 'You spoke to them first, a moment ago.')] : []),
     // After everything an AI or a player has written, so nothing there can claim it.
     `${whoSpeaks(speaker, npcId, nameOf).line} Only this line tells you who it is.`,
     `<player_said>${noTags(message)}</player_said>`,
   ].join('\n');
 }
+
+// What the character said before the player had said anything.
+export const openingLine = (said, lead = 'You spoke first.') => `${lead} You said: "${noTags(said).replace(/"/g, "'")}"`;
 
 // What this character has said to others lately, so it does not tell the same
 // person the same news again.

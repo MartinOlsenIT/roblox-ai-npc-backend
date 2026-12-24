@@ -128,6 +128,11 @@ or a god's name with `_voice` after it when that god answers a prayer from afar
 and nobody is seen. A talk with a god is a talk of its own and is remembered as one. `as:<npcId>` is somebody who wears that character's
 face (Loki does): the listener takes them for that one, and remembers it so.
 
+When the character spoke first (a greeting in passing, a word after a bump) and the
+player chooses to answer, send what the character said as `said` with the player's
+first line. The character then answers as one who began the talk, and remembers it so.
+`said` only counts on the first line of a talk.
+
 Admin endpoints are `GET` with the header `Authorization: Bearer <ADMIN_TOKEN>`.
 They only read. The dashboard will use them.
 
@@ -153,9 +158,18 @@ It answers:
     { "do": "go_home", "at": "home", "with": null, "say": "", "reply": "", "about": null }
   ],
   "prayer": { "id": 7, "god": "thor", "kind": "protection", "words": "Thor, keep the dead from my door." },
+  "hail": "Stay indoors tonight, stranger.",
+  "ifIBump": "Forgive me, my mind is elsewhere.",
+  "ifBumped": "Watch where you walk!",
   "nextThinkIn": 45
 }
 ```
+
+`hail`, `ifIBump` and `ifBumped` are words the game can let the villager say at once,
+with no new call: when the player walks close by, when the villager walks into
+somebody, and when somebody walks into the villager. Any of them may be empty. The
+sights `greeted_unanswered`, `bumped_by` and `bumped_into` tell the villager afterwards
+what came of it.
 
 - **Everyone thinks, always.** A villager somebody can see gets a new thought every
   45 seconds, one nobody can see every 3 minutes. The game asks again after
