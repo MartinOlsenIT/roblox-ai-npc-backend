@@ -148,5 +148,9 @@ td.text { white-space:pre-wrap; word-break:break-word; }
 .chat { margin:8px 0 0; padding:0; list-style:none; }
 .chat li { padding:4px 0; white-space:pre-wrap; word-break:break-word; }
 .chat .who { color:var(--dim); margin-right:6px; }
+.mind { margin:0 0 10px; }
+.mind .who { color:var(--dim); margin-right:6px; }
+.mind .thought { font-style:italic; white-space:pre-wrap; word-break:break-word; }
+.npc h2 { font-size:14px; margin:16px 0 6px; }
 ${Array.from({ length: 21 }, (_, i) => `.bar span.w${i * 5} { width:${i * 5}%; }`).join('\n')}
 `;

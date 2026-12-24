@@ -31,7 +31,7 @@ before(async () => {
     ],
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: 'test-db' },
-    bindings: { DASHBOARD_PASSWORD: PASSWORD, GLOBAL_DAILY: '20000' },
+    bindings: { DASHBOARD_PASSWORD: PASSWORD, GLOBAL_DAILY: '20000', MONTHLY_BUDGET_USD: '200' },
     outboundService: fakeOutbound,
   }));
   db = await mf.getD1Database('DB');
@@ -53,6 +53,23 @@ before(async () => {
     db.prepare('INSERT INTO rate_limits (key, last_at, day, count) VALUES (?, ?, ?, ?)').bind('p:1234567890', now, today, 12),
     db.prepare('INSERT INTO security_log (at, kind, detail, session_id, player_id) VALUES (?, ?, ?, ?, ?)').bind(now, 'safety_break', `npc ${EVIL}`, 's_1234567890', '1234567890'),
     db.prepare('INSERT INTO security_log (at, kind, detail, session_id, player_id) VALUES (?, ?, ?, ?, ?)').bind(now, 'rate_limited', 'daily', null, null),
+    // What the villagers do by themselves: a thought, faith, prayers, gossip and what it cost.
+    db.prepare('INSERT INTO npcs (session_id, npc_id, name, kind, core, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind('s_1234567890', 'villager_Aud', 'Aud', 'mortal', '{}', now),
+    db.prepare('INSERT INTO rate_limits (key, last_at, day, count) VALUES (?, ?, ?, ?)').bind('think_global', now, today, 777),
+    db.prepare('INSERT INTO minds (session_id, npc_id, mood, thought, game_day, updated_at) VALUES (?, ?, ?, ?, ?, ?)').bind('s_1234567890', 'villager_Lucia', 'uneasy', `The bread burnt ${EVIL}`, 3, now - 60000),
+    db.prepare('INSERT INTO faith (session_id, npc_id, god, level) VALUES (?, ?, ?, ?)').bind('s_1234567890', 'villager_Lucia', 'thor', 8),
+    db.prepare('INSERT INTO faith (session_id, npc_id, god, level) VALUES (?, ?, ?, ?)').bind('s_1234567890', 'villager_Lucia', 'white_christ', 2),
+    db.prepare('INSERT INTO prayers (session_id, npc_id, god, kind, words, game_day, created_at, answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind('s_1234567890', 'villager_Lucia', 'thor', 'protection', `Thor, keep the dead away ${EVIL}`, 3, now, null),
+    db.prepare('INSERT INTO prayers (session_id, npc_id, god, kind, words, game_day, created_at, answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind('s_1234567890', 'villager_Lucia', 'freyja', 'love', 'Freyja, let him look my way.', 2, now, 'granted'),
+    db.prepare('INSERT INTO tellings (session_id, speaker, listener, about, note, say, reply, importance, created_at, told_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind('s_1234567890', 'villager_Lucia', 'villager_Aud', '1234567890', 'note', `I saw blood on the newcomer ${EVIL}`, 'Hush!', 6, now, 3),
+    db.prepare('INSERT INTO tellings (session_id, speaker, listener, about, note, say, reply, importance, created_at, told_on) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind('s_1234567890', 'villager_Lucia', 'villager_Aud', 'villager_Aud', 'note', 'Your loom is the best here.', '', 2, now, null),
+    db.prepare('INSERT INTO talks (session_id, npc_id, speaker) VALUES (?, ?, ?)').bind('s_1234567890', 'villager_Lucia', 'odin'),
+    db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'think', 5000, 1150000),
+    db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'talk', 400, 80000),
+    db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(`${today.slice(0, 8)}01`, 'memory', 100, 20000),
+    db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind('2020-01-01', 'think', 9, 99000000),
   ]);
 });
 
@@ -165,6 +182,37 @@ test('session page shows NPCs, core, memory beacons and the current talk', async
   assert.match(body, /Samtale no/);
 });
 
+test('overview shows what Claude has cost this month against the budget, and thoughts today', async () => {
+  const body = await (await get('/', { cookie: await cookie() })).text();
+  const firstOfMonth = new Date().toISOString().slice(8, 10) === '01';
+  // 1.15 + 0.08 today, and 0.02 on the first of the month (the same row's day if today is the first: then it is a conflict-free other purpose).
+  assert.match(body, /\$1\.25<\/div><div class="label">Brukt på Claude denne månaden av \$200 \(1 %\)/);
+  assert.match(body, /777<\/div><div class="label">Tankar i dag/);
+  assert.match(body, /Kostnad per dag/);
+  assert.match(body, /<td>5000<\/td>\s*<td>\$1\.1500<\/td>/);
+  assert.ok(!body.includes('2020-01-01'), 'old days are not listed');
+  assert.ok(firstOfMonth || body.includes('$0.0200'));
+});
+
+test('session page shows what each villager thinks, believes, prays and tells', async () => {
+  const body = await (await get('/s/s_1234567890', { cookie: await cookie() })).text();
+  assert.match(body, /Tenkjer no/);
+  assert.match(body, /uneasy/);
+  assert.match(body, /The bread burnt &lt;script&gt;/);
+  assert.match(body, /thor 8\/10/);
+  assert.match(body, /white_christ 2\/10/);
+  assert.match(body, /Thor, keep the dead away &lt;script&gt;/);
+  assert.match(body, /ventar på svar/);
+  assert.match(body, /innfridd/);
+  assert.match(body, /I saw blood on the newcomer &lt;script&gt;/);
+  assert.match(body, /Hush!/);
+  assert.match(body, /til Aud/);
+  assert.match(body, /om spelaren/);
+  assert.match(body, /ikkje sagt enno/);
+  assert.match(body, /Snakkar med: odin/);
+  assert.match(body, /1 bøn ventar på svar/);
+});
+
 test('bad or unknown session ids give 404, not an error', async () => {
   const c = await cookie();
   assert.equal((await get('/s/nobody', { cookie: c })).status, 404);
@@ -183,10 +231,10 @@ test('security page filters by kind and ignores junk filters', async () => {
 
 test('the dashboard never changes the database', async () => {
   const c = await cookie();
-  const before = await db.prepare('SELECT (SELECT COUNT(*) FROM sessions) a, (SELECT COUNT(*) FROM memories) b, (SELECT COUNT(*) FROM security_log) c, (SELECT COUNT(*) FROM turns) d').first();
+  const before = await db.prepare('SELECT (SELECT COUNT(*) FROM sessions) a, (SELECT COUNT(*) FROM memories) b, (SELECT COUNT(*) FROM security_log) c, (SELECT COUNT(*) FROM turns) d, (SELECT COUNT(*) FROM minds) e, (SELECT COUNT(*) FROM prayers) f, (SELECT COUNT(*) FROM tellings) g, (SELECT SUM(calls) FROM spend) h, (SELECT SUM(count) FROM rate_limits) i').first();
   for (const path of ['/', '/security', '/s/s_1234567890']) await get(path, { cookie: c });
   await login('wrong-password-wrong-password');
-  const after = await db.prepare('SELECT (SELECT COUNT(*) FROM sessions) a, (SELECT COUNT(*) FROM memories) b, (SELECT COUNT(*) FROM security_log) c, (SELECT COUNT(*) FROM turns) d').first();
+  const after = await db.prepare('SELECT (SELECT COUNT(*) FROM sessions) a, (SELECT COUNT(*) FROM memories) b, (SELECT COUNT(*) FROM security_log) c, (SELECT COUNT(*) FROM turns) d, (SELECT COUNT(*) FROM minds) e, (SELECT COUNT(*) FROM prayers) f, (SELECT COUNT(*) FROM tellings) g, (SELECT SUM(calls) FROM spend) h, (SELECT SUM(count) FROM rate_limits) i').first();
   assert.deepEqual(after, before);
 });
 
