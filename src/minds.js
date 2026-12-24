@@ -194,7 +194,7 @@ export function mayPray({ lastPrayerDay, gameDay, sights }) {
 // people: [{ id, name, job, temper }] for villagers close by. names: every villager
 // in this world, also the absent and the dead, because most talk is about them.
 // The player shows up only as "the newcomer", never as an id.
-export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray }) {
+export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false }) {
   const nameOf = namer({ playerId, names: { ...names, ...Object.fromEntries(people.map((p) => [p.id, p.name])) } });
   const idFor = (id) => (id === playerId ? NEWCOMER : id);
   const inSight = scene.people.map((id) => {
@@ -247,7 +247,11 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
       'The newcomer is close by. A word in passing (hail) is enough most times. Walk over and talk to them (talk_to) ' +
       'only when you have something real to say to them, and not again when you just have.',
     ] : []),
-    ...(sees.includes(playerId) ? ['A word in passing (hail) is all you have for the newcomer now.'] : []),
+    ...(sees.includes(playerId) ? [
+      // So that what they think fits what they are let to do.
+      ...(spokeLately ? ['You spoke with the newcomer a short while ago. You have said your piece: you let them be for now, and do not plan to go over again.'] : []),
+      'A word in passing (hail) is all you have for the newcomer now.',
+    ] : []),
     '',
     'Decide with the npc_think tool what you do for the next little while.',
   );
@@ -327,14 +331,17 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
     const say = spoken(raw.say);
 
     if (raw.do !== 'talk_to') {
+      // Standing and looking twice on end is once.
+      const last = steps.at(-1);
+      if (raw.do === 'watch' && last && last.do === 'watch' && last.at === at) continue;
       steps.push({ do: raw.do, at, with: null, say, reply: '', about: null });
       continue;
     }
     // Talking needs somebody who is really there, and something to say.
     const partner = real(raw.with);
     // They wanted to go over to somebody they are not to go over to now: they stand and look.
-    if ((scene.sees || []).includes(partner) && !steps.some((s) => s.do === 'watch')) {
-      steps.push({ do: 'watch', at: null, with: null, say: '', reply: '', about: null });
+    if ((scene.sees || []).includes(partner)) {
+      if (!steps.some((s) => s.do === 'watch')) steps.push({ do: 'watch', at: null, with: null, say: '', reply: '', about: null });
       continue;
     }
     if (!scene.people.includes(partner) || say === '') continue;

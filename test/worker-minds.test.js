@@ -507,6 +507,7 @@ test('somebody in sight whom one does not go over to can be hailed, never walked
   const r = await think({}, { people: ['villager_Aud'], sees: ['4242'] });
   assert.match(prompt(), /People close enough to talk to:\n- villager_Aud: Aud[^\n]*\nIn sight, but you do not go over to them now:\n- the_newcomer: the newcomer\n/);
   assert.match(prompt(), /A word in passing \(hail\) is all you have for the newcomer now\./);
+  assert.equal(/You spoke with the newcomer a short while ago/.test(prompt()), false);
   // They wanted to go over all the same: they stand and look instead.
   assert.deepEqual(r.body.steps, [{ do: 'watch', at: null, with: null, say: '', reply: '', about: null }]);
   assert.equal((await rows('SELECT * FROM tellings')).length, 0);
@@ -526,6 +527,11 @@ test('a villager who has just spoken to the newcomer does not walk over to them 
   assert.match(prompt(), /In sight, but you do not go over to them now:\n- the_newcomer: the newcomer\n/);
   assert.equal(/People close enough to talk to:\n- the_newcomer/.test(prompt()), false);
   assert.deepEqual(again.body.steps.map((x) => x.do), ['watch']);
+  assert.match(prompt(), /You spoke with the newcomer a short while ago\. You have said your piece/);
+  // Standing and looking twice on end is once.
+  answer = thinks({ steps: [PLAIN.steps[0], toNewcomer().npc_think.steps[0], { ...PLAIN.steps[0], do: 'watch', at: 'here' }, { ...PLAIN.steps[0], do: 'watch', at: 'here' }] });
+  assert.deepEqual((await think()).body.steps.map((x) => x.do), ['work', 'watch']);
+  answer = toNewcomer();
   // Aud has not spoken to the newcomer: she may.
   assert.equal((await think({ npcId: 'villager_Aud' }, { people: ['villager_Ketil', '4242'] })).body.steps[0].do, 'talk_to');
   // Much later Ketil may too.

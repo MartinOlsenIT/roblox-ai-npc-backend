@@ -117,7 +117,8 @@ export async function handleThink(env, body, path) {
   ])).map((r) => r.results);
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
-  if (scene.people.includes(playerId) && Date.now() - spoke[0].at < MIND_LIMITS.againMs) {
+  const spokeLately = Date.now() - spoke[0].at < MIND_LIMITS.againMs;
+  if (scene.people.includes(playerId) && spokeLately) {
     scene = { ...scene, people: scene.people.filter((id) => id !== playerId), sees: [...scene.sees, playerId] };
   }
 
@@ -151,6 +152,7 @@ export async function handleThink(env, body, path) {
           .slice(0, PRAYERS_IN_A_THOUGHT)
           .map((p) => ({ god: p.god, kind: p.kind, gameDay: p.game_day })),
         canPray,
+        spokeLately,
       }),
     }],
     tool: 'npc_think',
