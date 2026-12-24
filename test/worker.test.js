@@ -4,14 +4,13 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { workerModules } from '../support/worker-modules.js';
 import { SAFETY_MESSAGE } from '../src/lib.js';
 
 const GAME_SECRET = 'test-game-secret';
 const ADMIN_TOKEN = 'test-admin-token';
 const BASE = 'http://backend.test';
-const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 
 let mf;
 let db;
@@ -19,12 +18,14 @@ let claudeCalls;   // every request the Worker sent to "Claude"
 let claudeReply;   // what the fake Claude answers next
 let claudeStatus;
 
+const systemText = (call) => call.body.system.map((block) => block.text).join('\n\n');
+
 function fakeClaude(request) {
   return request.json().then((body) => {
     claudeCalls.push({ url: request.url, headers: Object.fromEntries(request.headers), body });
     if (claudeStatus !== 200) return new Response('{"error":"boom"}', { status: claudeStatus });
     const toolName = body.tool_choice && body.tool_choice.name;
-    return Response.json({ content: [{ type: 'tool_use', name: toolName, input: claudeReply }] });
+    return Response.json({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: toolName, input: claudeReply }] });
   });
 }
 
@@ -32,11 +33,7 @@ before(async () => {
   // Miniflare 5 changed its option format. The converter lets us keep the
   // simple documented one. Versions are pinned in package.json.
   mf = new Miniflare(convertV4MiniflareOptions({
-    // Both source files, listed by hand. The first one is the entry point.
-    modules: [
-      { type: 'ESModule', path: SRC + 'index.js' },
-      { type: 'ESModule', path: SRC + 'lib.js' },
-    ],
+    modules: workerModules,
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: 'test-db' },
     bindings: { GAME_SECRET, ADMIN_TOKEN, ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', CONTENT_RATING: 'restricted' },
@@ -56,7 +53,7 @@ beforeEach(async () => {
   claudeCalls = [];
   claudeStatus = 200;
   claudeReply = { say: 'Aye, lead on.', action: 'follow', target: 'player' };
-  for (const table of ['sessions', 'npcs', 'turns', 'memories', 'rate_limits', 'security_log']) {
+  for (const table of ['sessions', 'npcs', 'turns', 'memories', 'rate_limits', 'security_log', 'minds', 'tellings', 'prayers', 'faith', 'talks', 'spend']) {
     await db.prepare(`DELETE FROM ${table}`).run();
   }
 });
@@ -171,8 +168,8 @@ test('the Claude call uses the API key, the cheap model and a forced strict tool
   assert.equal(call.headers['anthropic-version'], '2023-06-01');
   assert.equal(call.body.model, 'claude-haiku-5-5');
   assert.deepEqual(call.body.tool_choice, { type: 'tool', name: 'npc_act' });
-  assert.equal(call.body.tools[0].strict, true);
-  assert.match(call.body.system, /Old Tomas/);
+  assert.ok(call.body.tools.every((t) => t.strict === true));
+  assert.match(systemText(call), /Old Tomas/);
   const last = call.body.messages.at(-1);
   assert.equal(last.role, 'user');
   assert.match(last.content, /<player_said>Follow me to the chapel\.<\/player_said>/);
@@ -356,7 +353,7 @@ test('stored memories are shown to Claude on the next message', async () => {
   await post('/npc/register', npc());
   await post('/npc/event', { sessionId: 'sess_1', npcId: 'guard_01', eventType: 'attacked_by', about: '4242', importance: 9, gameDay: 2 });
   await post('/npc/message', msg());
-  assert.match(claudeCalls[0].body.messages.at(-1).content, /attacked_by 4242/);
+  assert.match(claudeCalls[0].body.messages.at(-1).content, /The newcomer attacked me\./);
 });
 
 test('memories never leak from one session into another', async () => {
@@ -434,8 +431,8 @@ test('admin JSON is served as JSON, never as a web page', async () => {
 test('the CONTENT_RATING setting reaches the prompt Claude is given', async () => {
   await post('/npc/register', npc());
   await post('/npc/message', msg());
-  assert.match(claudeCalls[0].body.system, /adult players/);
-  assert.equal(/suitable for all ages/.test(claudeCalls[0].body.system), false);
+  assert.match(systemText(claudeCalls[0]), /adult players/);
+  assert.equal(/suitable for all ages/.test(systemText(claudeCalls[0])), false);
 });
 
 test('the memory-writing call uses the same tone setting', async () => {
@@ -443,5 +440,15 @@ test('the memory-writing call uses the same tone setting', async () => {
   await post('/npc/message', msg());
   claudeReply = { event_type: 'talked_with', mood: 'calm', importance: 3, note: 'We spoke.', about: '4242' };
   await post('/npc/end-conversation', { sessionId: 'sess_1', playerId: '4242', npcId: 'guard_01', gameDay: 3 });
-  assert.match(claudeCalls[1].body.system, /adult players/);
+  assert.match(systemText(claudeCalls[1]), /adult players/);
+});
+
+test('with KEEP_CHAT_MEMORY off, gossip, thoughts and prayers go when the player leaves', async () => {
+  await post('/npc/register', npc());
+  const at = Date.now();
+  await db.prepare("INSERT INTO memories (session_id, npc_id, source, about, event_type, importance, note, game_day, created_at) VALUES ('sess_1', 'guard_01', 'gossip', '4242', 'heard_from', 5, 'x', 1, ?)").bind(at).run();
+  await db.prepare("INSERT INTO minds (session_id, npc_id, mood, thought, game_day, updated_at) VALUES ('sess_1', 'guard_01', 'calm', 'x', 1, ?)").bind(at).run();
+  await db.prepare("INSERT INTO prayers (session_id, npc_id, god, kind, words, game_day, created_at) VALUES ('sess_1', 'guard_01', 'thor', 'food', 'x', 1, ?)").bind(at).run();
+  await post('/session/end', { sessionId: 'sess_1', playerId: '4242' });
+  for (const table of ['memories', 'minds', 'prayers']) assert.equal(await count(table), 0, table);
 });

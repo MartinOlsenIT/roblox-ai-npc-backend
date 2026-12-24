@@ -5,19 +5,15 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { workerModules } from '../support/worker-modules.js';
 
 const GAME_SECRET = 'test-game-secret';
-const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 
 function makeWorker(dbName, bindings) {
   const state = { calls: 0 };
   const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: [
-      { type: 'ESModule', path: SRC + 'index.js' },
-      { type: 'ESModule', path: SRC + 'lib.js' },
-    ],
+    modules: workerModules,
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: dbName },
     bindings: { GAME_SECRET, ADMIN_TOKEN: 'x', ANTHROPIC_API_KEY: 'sk-test', ...bindings },
@@ -25,7 +21,7 @@ function makeWorker(dbName, bindings) {
       const body = await request.json();
       state.calls += 1;
       await new Promise((resolve) => setTimeout(resolve, 20)); // Claude takes a moment
-      return Response.json({ content: [{ type: 'tool_use', name: body.tool_choice.name, input: { say: 'Aye.', action: 'none', target: 'nobody' } }] });
+      return Response.json({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: body.tool_choice.name, input: { say: 'Aye.', action: 'none', target: 'nobody' } }] });
     },
   }));
   return { mf, state };

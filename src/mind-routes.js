@@ -1,0 +1,364 @@
+// The villagers' own lives: thinking, passing on gossip, praying, and gods who
+// answer. The rules are in minds.js; this file reads and writes the database.
+//
+//   /npc/think     one villager thinks and gets the next few things to do
+//   /npc/told      the game says that a piece of gossip was really spoken
+//   /god/prayers   prayers that wait for an answer
+//   /god/answer    a god answered one
+//
+// The game decides who may act as a god. These routes trust the game secret.
+
+import { pickMemories } from './lib.js';
+import {
+  json, badRequest, logSecurity, loadNpc, toMemory, limitsFrom,
+  takeAllowance, askCharacter, spendThisMonth, WHILE_HERE,
+} from './common.js';
+import {
+  ANSWERS, MIND_LIMITS,
+  validateThinkRequest, validateToldRequest, validateAnswerRequest,
+  buildThinkContent, sanitizeThought, mayPray, gossipWeight,
+  answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord,
+} from './minds.js';
+import { GODS } from './world.js';
+import { worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, goneStatement } from './world-routes.js';
+import { worldLines, shakenByNews, villageLines, PLACES_KEPT } from './news.js';
+
+const MEMORIES_IN_A_THOUGHT = 5;
+const PRAYERS_IN_A_THOUGHT = 2;
+const TOLD_IN_A_THOUGHT = 4;
+
+// Every change below hangs on a condition that is checked inside the same
+// database statement, so two requests at the same moment can never both win:
+// a prayer is answered once, and a rumour is heard once.
+const PRAYER_OPEN = 'WHERE EXISTS (SELECT 1 FROM prayers WHERE id = ? AND answer IS NULL)';
+const NOT_YET_TOLD = 'WHERE EXISTS (SELECT 1 FROM tellings WHERE id = ? AND told_on IS NULL)';
+
+// Adds or takes trust, if the prayer is still open. A villager without a row
+// starts like most people.
+function changeFaith(env, sessionId, npcId, prayer, by, floor = 0) {
+  const start = clampFaith(MIND_LIMITS.faithStart + by);
+  return env.DB.prepare(
+    `INSERT INTO faith (session_id, npc_id, god, level) SELECT ?, ?, ?, ? ${PRAYER_OPEN}
+     ON CONFLICT(session_id, npc_id, god) DO UPDATE SET level = MAX(MIN(level, ?), MIN(?, level + ?))`,
+  ).bind(sessionId, npcId, prayer.god, start, prayer.id, floor, MIND_LIMITS.faithMax, by);
+}
+
+// Writes a memory if the condition holds.
+function remember(env, sessionId, npcId, { source, about, eventType, mood, importance, note, gameDay }, condition, id) {
+  return env.DB.prepare(
+    `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${condition}`,
+  ).bind(sessionId, npcId, source, about, eventType, mood, importance, note, gameDay, Date.now(), id);
+}
+
+const slower = (reason, seconds) => json({ error: 'rate_limited', reason, nextThinkIn: seconds }, 429);
+const sessionOver = () => json({ error: 'session_over' }, 409);
+
+// ---------------------------------------------------------------------------
+// POST /npc/think
+// ---------------------------------------------------------------------------
+
+export async function handleThink(env, body, path) {
+  const checked = validateThinkRequest(body);
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  const { sessionId, playerId, npcId } = checked.value;
+  let { scene } = checked.value;
+
+  const npc = await loadNpc(env, sessionId, npcId);
+  if (!npc) return json({ error: 'npc_not_found' }, 404);
+  if (npc.player_id !== playerId) {
+    await logSecurity(env, 'wrong_session', `think ${npcId}`, sessionId, playerId);
+    return json({ error: 'forbidden' }, 403);
+  }
+  if (npc.ended_at !== null) return sessionOver();
+
+  // Money first. Two thoughts at the same moment may both see the last cent;
+  // that is a few hundredths of a cent too much, and not worth a lock.
+  const now = new Date();
+  const month = await spendThisMonth(env);
+  const budget = budgetPace({
+    ...month,
+    dayOfMonth: now.getUTCDate(),
+    daysInMonth: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate(),
+  });
+  if (!budget.ok) return slower('month_budget', 3600);
+
+  // Then the allowances: this villager, this player, everybody.
+  const limits = limitsFrom(env);
+  if (!(await takeAllowance(env, `t:${sessionId}:${npcId}`, { daily: limits.thinkPerPlayerDaily, cooldownMs: limits.thinkCooldownMs }))) {
+    return slower('cooldown', nextThinkIn(scene.near, budget.pace));
+  }
+  const mine = await takeAllowance(env, `tp:${playerId}`, { daily: limits.thinkPerPlayerDaily });
+  if (!mine) return slower('player_daily', 3600);
+  if (!(await takeAllowance(env, 'think_global', { daily: limits.thinkGlobalDaily }))) return slower('global_daily', 3600);
+  const pace = Math.max(budget.pace, playerPace(mine));
+
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows] = (await env.DB.batch([
+    env.DB.prepare(
+      `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
+       WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
+    ).bind(sessionId, npcId),
+    env.DB.prepare('SELECT mood, thought FROM minds WHERE session_id = ? AND npc_id = ? AND updated_at > ?')
+      .bind(sessionId, npcId, Date.now() - MIND_LIMITS.freshMs),
+    env.DB.prepare('SELECT god, level FROM faith WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
+    env.DB.prepare(
+      'SELECT id, god, kind, game_day, answer FROM prayers WHERE session_id = ? AND npc_id = ? ORDER BY id DESC LIMIT 10',
+    ).bind(sessionId, npcId),
+    env.DB.prepare('SELECT npc_id, name, core FROM npcs WHERE session_id = ?').bind(sessionId),
+    env.DB.prepare(
+      `SELECT listener, say, reply FROM tellings
+       WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?`,
+    ).bind(sessionId, npcId, TOLD_IN_A_THOUGHT),
+    // When did this one last speak with the newcomer: words of their own that were said, or a talk that is over.
+    env.DB.prepare(
+      `SELECT MAX(
+         COALESCE((SELECT MAX(created_at) FROM tellings WHERE session_id = ? AND speaker = ? AND listener = ? AND told_on IS NOT NULL), 0),
+         COALESCE((SELECT MAX(created_at) FROM memories WHERE session_id = ? AND npc_id = ? AND about = ? AND source = 'chat'), 0)
+       ) AS at`,
+    ).bind(sessionId, npcId, playerId, sessionId, npcId, playerId),
+    ...worldStatements(env, sessionId),
+    placesStatement(env, sessionId),
+    goneStatement(env, sessionId),
+  ])).map((r) => r.results);
+
+  // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
+  const spokeLately = Date.now() - spoke[0].at < MIND_LIMITS.againMs;
+  if (scene.people.includes(playerId) && spokeLately) {
+    scene = { ...scene, people: scene.people.filter((id) => id !== playerId), sees: [...scene.sees, playerId] };
+  }
+
+  await closeOldPrayers(env, sessionId, npcId, prayerRows, scene.gameDay);
+
+  const news = newsRows.map(toNews);
+  const allMemories = memoryRows.map(toMemory);
+  const names = Object.fromEntries(npcRows.map((r) => [r.npc_id, r.name]));
+  const people = npcRows.filter((r) => scene.people.includes(r.npc_id)).map((r) => {
+    const core = JSON.parse(r.core);
+    return { id: r.npc_id, name: r.name, job: core.job, temper: core.personality };
+  });
+  const canPray = mayPray({
+    lastPrayerDay: prayerRows.length ? prayerRows[0].game_day : null, gameDay: scene.gameDay, sights: scene.sights,
+    shaken: shakenByNews(news, scene.gameDay),
+  });
+
+  const input = await askCharacter(env, {
+    npc,
+    messages: [{
+      role: 'user',
+      content: buildThinkContent({
+        scene,
+        playerId,
+        people,
+        names,
+        memories: pickMemories(allMemories, { aboutId: playerId, today: scene.gameDay, limit: MEMORIES_IN_A_THOUGHT }),
+        told: toldRows.reverse(),
+        mind: mind[0] || null,
+        faith: Object.fromEntries(faithRows.map((r) => [r.god, r.level])),
+        prayers: prayerRows
+          .filter((p) => p.answer === null && !waitedTooLong(p, scene.gameDay))
+          .slice(0, PRAYERS_IN_A_THOUGHT)
+          .map((p) => ({ god: p.god, kind: p.kind, gameDay: p.game_day })),
+        canPray,
+        spokeLately,
+        world: [
+          // (the places are in the scene already: here only who is who)
+          ...villageLines({ people: otherPeople(npcRows, npcId, goneRows) }),
+          ...worldLines({ news, story: storyRows.map(toStory), today: scene.gameDay, npcId }),
+        ],
+      }),
+    }],
+    tool: 'npc_think',
+    purpose: 'think',
+  });
+
+  const thought = sanitizeThought(input, {
+    scene, playerId, listeners: people.map((p) => p.id), known: npcRows.map((r) => r.npc_id), canPray,
+  });
+  if (!thought) return json({ error: 'ai_unavailable', nextThinkIn: nextThinkIn(false, pace) }, 502);
+
+  const stamp = Date.now();
+  const writes = [
+    env.DB.prepare(
+      `INSERT INTO minds (session_id, npc_id, mood, thought, game_day, updated_at) SELECT ?, ?, ?, ?, ?, ? ${WHILE_HERE}
+       ON CONFLICT(session_id, npc_id) DO UPDATE SET
+         mood = excluded.mood, thought = excluded.thought, game_day = excluded.game_day, updated_at = excluded.updated_at
+       RETURNING npc_id`,
+    ).bind(sessionId, npcId, thought.mood, thought.thought, scene.gameDay, stamp, sessionId),
+    // A new plan replaces the old one, so gossip that was never spoken is gone.
+    env.DB.prepare('DELETE FROM tellings WHERE session_id = ? AND speaker = ? AND told_on IS NULL').bind(sessionId, npcId),
+    env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(stamp, sessionId),
+  ];
+  // The world's named places, kept for the talks. Written only when they have changed.
+  const placeList = JSON.stringify(scene.places.filter((id) => id !== 'home').slice(0, PLACES_KEPT));
+  const placesChanged = placeList !== JSON.stringify(readPlaces(placeRows));
+
+
+  const spoken = thought.steps.filter((s) => s.do === 'talk_to');
+  for (const step of spoken) {
+    writes.push(env.DB.prepare(
+      `INSERT INTO tellings (session_id, speaker, listener, about, note, say, reply, importance, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? ${WHILE_HERE} RETURNING id`,
+    ).bind(
+      sessionId, npcId, step.with, step.about || npcId, cutAtWord(`${npc.name} told me: ${step.say}`, 200),
+      step.say, step.reply, gossipWeight(step.about, allMemories), stamp, sessionId,
+    ));
+  }
+  if (thought.prayer) {
+    const { god, kind, words } = thought.prayer;
+    writes.push(env.DB.prepare(
+      `INSERT INTO prayers (session_id, npc_id, god, kind, words, game_day, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ? ${WHILE_HERE} RETURNING id`,
+    ).bind(sessionId, npcId, god, kind, words, scene.gameDay, stamp, sessionId));
+  }
+
+  const firstExtra = writes.length;
+  if (placesChanged) {
+    writes.push(env.DB.prepare(
+      `INSERT INTO places (session_id, list, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(session_id) DO UPDATE SET list = excluded.list, updated_at = excluded.updated_at`,
+    ).bind(sessionId, placeList, stamp));
+  }
+  const done = (await env.DB.batch(writes)).map((r) => r.results);
+  if (done[0].length === 0) return sessionOver(); // the player left while Claude was thinking
+  const ids = done.slice(3, firstExtra).map((r) => r[0].id);
+  spoken.forEach((step, i) => { step.tellId = ids[i]; });
+
+  return json({
+    mood: thought.mood,
+    thought: thought.thought,
+    steps: thought.steps,
+    prayer: thought.prayer ? { id: ids.at(-1), ...thought.prayer } : null,
+    hail: thought.hail,
+    ifIBump: thought.ifIBump,
+    ifBumped: thought.ifBumped,
+    nextThinkIn: nextThinkIn(scene.near, pace),
+  });
+}
+
+// A god gets at least one whole day and night to answer. A prayer from a day
+// that has not come yet belongs to an earlier world: the player began again.
+const waitedTooLong = (prayer, today) => today - prayer.game_day >= 2 || prayer.game_day > today;
+
+// Prayers nobody answered become a memory of silence, and trust cools a little.
+async function closeOldPrayers(env, sessionId, npcId, prayers, today) {
+  const statements = [];
+  for (const p of prayers) {
+    if (p.answer !== null || !waitedTooLong(p, today)) continue;
+    // Thanks ask for nothing, so nobody is hurt when nothing comes.
+    if (p.game_day < today && asksForSomething(p.kind)) {
+      statements.push(
+        changeFaith(env, sessionId, npcId, p, -1, MIND_LIMITS.silenceFloor),
+        remember(env, sessionId, npcId, {
+          source: 'game', about: p.god, eventType: 'prayer_unanswered', mood: 'sad', importance: 4,
+          note: silenceNote(p), gameDay: today,
+        }, PRAYER_OPEN, p.id),
+      );
+    }
+    statements.push(env.DB.prepare("UPDATE prayers SET answer = 'silence' WHERE id = ? AND answer IS NULL").bind(p.id));
+  }
+  if (statements.length > 0) await env.DB.batch(statements);
+}
+
+// ---------------------------------------------------------------------------
+// POST /npc/told   The words were spoken next to the listener. Now they know.
+// ---------------------------------------------------------------------------
+
+export async function handleTold(env, body, path) {
+  const checked = validateToldRequest(body);
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  const { sessionId, playerId, tellId, gameDay } = checked.value;
+  if (!(await ownsSession(env, sessionId, playerId, 'told'))) return json({ error: 'forbidden' }, 403);
+
+  const telling = await env.DB.prepare(
+    'SELECT speaker, listener, about, note, importance FROM tellings WHERE id = ? AND session_id = ? AND told_on IS NULL',
+  ).bind(tellId, sessionId).first();
+  if (!telling) return json({ heard: false });
+
+  const { speaker, listener } = telling;
+  if (listener === playerId) {
+    // Said to the player, who remembers without help. The villager remembers having said it.
+    const mark = await env.DB.prepare('UPDATE tellings SET told_on = ? WHERE id = ? AND told_on IS NULL').bind(gameDay, tellId).run();
+    return json({ heard: mark.meta.changes > 0 });
+  }
+  const results = await env.DB.batch([
+    // The same words on the same day do not make a second memory.
+    env.DB.prepare(
+      `DELETE FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'gossip' AND note = ? AND game_day = ?
+         AND ${NOT_YET_TOLD.replace('WHERE ', '')}`,
+    ).bind(sessionId, listener, telling.note, gameDay, tellId),
+    remember(env, sessionId, listener, {
+      source: 'gossip', about: telling.about, eventType: 'heard_from', mood: 'curious',
+      importance: telling.importance, note: telling.note, gameDay,
+    }, NOT_YET_TOLD, tellId),
+    // Small talk is forgotten before real news.
+    env.DB.prepare(
+      `DELETE FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'gossip' AND id NOT IN
+         (SELECT id FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'gossip' ORDER BY importance DESC, id DESC LIMIT ?)`,
+    ).bind(sessionId, listener, sessionId, listener, MIND_LIMITS.gossipKept),
+    env.DB.prepare(
+      `DELETE FROM tellings WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL AND id NOT IN
+         (SELECT id FROM tellings WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?)`,
+    ).bind(sessionId, speaker, sessionId, speaker, MIND_LIMITS.toldKept),
+    env.DB.prepare('UPDATE tellings SET told_on = ? WHERE id = ? AND told_on IS NULL RETURNING id').bind(gameDay, tellId),
+  ]);
+  return json({ heard: results.at(-1).results.length > 0 });
+}
+
+// ---------------------------------------------------------------------------
+// POST /god/prayers   Prayers that still wait, newest first.
+// ---------------------------------------------------------------------------
+
+export async function handlePrayers(env, body, path) {
+  const { sessionId, playerId } = body || {};
+  const checked = validateToldRequest({ sessionId, playerId, tellId: 1, gameDay: 0 });
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  if (!(await ownsSession(env, sessionId, playerId, 'prayers'))) return json({ error: 'forbidden' }, 403);
+
+  const rows = await env.DB.prepare(
+    `SELECT p.id, p.npc_id, n.name, p.god, p.kind, p.words, p.game_day FROM prayers p
+     JOIN npcs n ON n.session_id = p.session_id AND n.npc_id = p.npc_id
+     WHERE p.session_id = ? AND p.answer IS NULL ORDER BY p.id DESC LIMIT 20`,
+  ).bind(sessionId).all();
+  return json({
+    prayers: rows.results.map((r) => ({
+      id: r.id, npcId: r.npc_id, name: r.name, god: r.god, kind: r.kind, words: r.words, gameDay: r.game_day,
+    })),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// POST /god/answer   The villager remembers it, and trusts that god more or less.
+// ---------------------------------------------------------------------------
+
+export async function handleAnswer(env, body, path) {
+  const checked = validateAnswerRequest(body);
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  const { sessionId, playerId, prayerId, answer, gameDay } = checked.value;
+  if (!(await ownsSession(env, sessionId, playerId, 'answer'))) return json({ error: 'forbidden' }, 403);
+
+  const prayer = await env.DB.prepare(
+    'SELECT id, npc_id, god, kind FROM prayers WHERE id = ? AND session_id = ? AND answer IS NULL',
+  ).bind(prayerId, sessionId).first();
+  if (!prayer || !Object.hasOwn(GODS, prayer.god)) return json({ answered: false });
+
+  // All or nothing: trust, memory and the answer itself are one transaction.
+  const how = ANSWERS[answer];
+  const results = await env.DB.batch([
+    changeFaith(env, sessionId, prayer.npc_id, prayer, how.faith),
+    remember(env, sessionId, prayer.npc_id, {
+      source: 'game', about: prayer.god, eventType: how.event, mood: how.mood, importance: 8,
+      note: answerNote(answer, prayer), gameDay,
+    }, PRAYER_OPEN, prayer.id),
+    env.DB.prepare('UPDATE prayers SET answer = ? WHERE id = ? AND answer IS NULL RETURNING id').bind(answer, prayer.id),
+  ]);
+  if (results.at(-1).results.length === 0) return json({ answered: false });
+  return json({ answered: true, npcId: prayer.npc_id });
+}
+
+// Only while the player is here: nobody can read or change a sleeping world.
+async function ownsSession(env, sessionId, playerId, what) {
+  const session = await env.DB.prepare('SELECT player_id, ended_at FROM sessions WHERE id = ?').bind(sessionId).first();
+  if (session && session.player_id === playerId) return session.ended_at === null;
+  await logSecurity(env, 'wrong_session', what, sessionId, playerId);
+  return false;
+}

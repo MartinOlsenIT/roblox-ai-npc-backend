@@ -37,6 +37,7 @@ CREATE INDEX IF NOT EXISTS turns_by_npc ON turns (session_id, npc_id, id);
 --   source 'game' = the game recorded it (a kill, a rescue). Kept.
 --   source 'chat' = the AI summarised a conversation. Wiped when the
 --                   session ends unless KEEP_CHAT_MEMORY is "true".
+--   source 'gossip' = another villager told them. Wiped like 'chat'.
 CREATE TABLE IF NOT EXISTS memories (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   session_id  TEXT NOT NULL,
@@ -70,3 +71,74 @@ CREATE TABLE IF NOT EXISTS security_log (
   player_id   TEXT
 );
 CREATE INDEX IF NOT EXISTS security_by_time ON security_log (at);
+
+-- What each villager feels and thinks right now (the last thought only).
+CREATE TABLE IF NOT EXISTS minds (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  mood        TEXT NOT NULL,
+  thought     TEXT NOT NULL,
+  game_day    INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, npc_id)
+);
+
+-- Gossip on its way. A villager has decided to tell somebody something, but the
+-- listener only knows it once the game says the words were spoken. If the
+-- speaker is stopped before that, nobody hears it. Told ones are kept for a while,
+-- so that the speaker does not tell the same person the same news again.
+CREATE TABLE IF NOT EXISTS tellings (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id  TEXT NOT NULL,
+  speaker     TEXT NOT NULL,
+  listener    TEXT NOT NULL,
+  about       TEXT NOT NULL,
+  note        TEXT NOT NULL,           -- what the listener will remember
+  say         TEXT NOT NULL,           -- the words themselves
+  reply       TEXT NOT NULL DEFAULT '',
+  importance  INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
+  told_on     INTEGER                  -- the game day it was spoken, empty until then
+);
+CREATE INDEX IF NOT EXISTS tellings_by_speaker ON tellings (session_id, speaker);
+
+-- Prayers. "answer" is empty until a god answers or the silence has lasted a day.
+CREATE TABLE IF NOT EXISTS prayers (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id   TEXT NOT NULL,
+  npc_id       TEXT NOT NULL,
+  god          TEXT NOT NULL,
+  kind         TEXT NOT NULL,
+  words        TEXT NOT NULL,
+  game_day     INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL,
+  answer       TEXT
+);
+CREATE INDEX IF NOT EXISTS prayers_by_npc ON prayers (session_id, npc_id, id);
+
+-- How much a villager trusts each god, 0 to 10. No row means 5, like most people.
+CREATE TABLE IF NOT EXISTS faith (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  god         TEXT NOT NULL,
+  level       INTEGER NOT NULL,
+  PRIMARY KEY (session_id, npc_id, god)
+);
+
+-- Who the character is talking to right now, so that a talk with a god and a
+-- talk with the player never run together.
+CREATE TABLE IF NOT EXISTS talks (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  speaker     TEXT NOT NULL,
+  PRIMARY KEY (session_id, npc_id)
+);
+
+-- What Claude has really cost, per day, in millionths of a dollar.
+CREATE TABLE IF NOT EXISTS spend (
+  day        TEXT NOT NULL,
+  purpose    TEXT NOT NULL,           -- 'talk', 'memory' or 'think'
+  calls      INTEGER NOT NULL,
+  micro_usd  INTEGER NOT NULL,
+  PRIMARY KEY (day, purpose)
+);

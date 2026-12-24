@@ -16,31 +16,32 @@ shared secret.
 
 | File | What it is |
 |---|---|
-| `src/index.js` | The backend: endpoints, database, the Claude call |
-| `src/lib.js` | The rules: validation, rate limits, what the AI may return, the memory form |
+| `src/world.js` | **The world book**: where, when, who rules, the gods, the night. Every AI character gets the same one. Change the lore here, and only here |
+| `src/lib.js` | The rules for talking: validation, rate limits, what the AI may return, the memory form |
+| `src/minds.js` | The rules for thinking: thoughts, plans, gossip, prayers, faith, and what it all may cost |
+| `src/index.js` | The backend: endpoints for talking, the owner's pages |
+| `src/mind-routes.js` | The endpoints for thinking, gossip and prayers |
+| `src/common.js` | What both share: the database helpers, the limits, the Claude call |
 | `schema.sql` | The database tables |
 | `wrangler.jsonc` | Cloudflare settings |
-| `test/` | 112 automated tests. Run them with `npm test` |
-| `roblox/NpcBrain.luau` | Example Roblox server script that calls the backend (not tested yet) |
+| `test/` | Automated tests. Run them with `npm test` |
+| `roblox/NpcBrain.luau` | The Roblox server module that calls the backend |
 
 ## What has been tested, and what has not
 
 Tested (automated, passing):
 
-- All the rules in `src/lib.js`.
+- All the rules in `src/lib.js`, `src/minds.js` and `src/world.js`.
 - Every endpoint, running in Cloudflare's real local runtime with a real local
   database. Claude is replaced by a fake in these tests.
 - The real `wrangler dev` server starts and serves every endpoint.
 
 Not tested yet:
 
-- **A real answer from Claude.** No API key was available. A request with a
-  fake key reached Claude's API and was rejected for the key, as expected, so
-  the address and headers are right. Whether Claude accepts the request body
-  (the strict tool, the forced tool choice, the model name) is unconfirmed
-  until you run it once with a real key.
-- **The Roblox script.** Written from Roblox's docs, never run or type-checked.
-- **Deploying to Cloudflare.** That needs your account.
+- **Thinking, gossip and prayers with a real Claude.** Talking has been used in
+  the game. The rest is tested against a fake Claude only, so what the villagers
+  come up with, and what a thought really costs, is known once it has run with a
+  real key. `GET /admin/spend` shows it.
 
 ## Setup
 
@@ -51,7 +52,7 @@ npm install
 npm test
 ```
 
-All 112 tests should pass.
+All tests should pass.
 
 ### Try it on your own PC first
 
@@ -103,7 +104,14 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 | `/npc/message` | A player says something to an NPC | Yes |
 | `/npc/end-conversation` | The player walks away | Yes, once |
 | `/npc/event` | The game sees something happen (a kill, a rescue) | No |
+| `/npc/think` | A villager's turn to think (the answer says when the next turn is) | Yes |
+| `/npc/told` | A villager's words were really spoken next to the listener | No |
+| `/god/prayers` | A god wants to hear the prayers that still wait | No |
+| `/god/answer` | A god answered a prayer | No |
 | `/session/end` | The player leaves | No |
+| `/world/event` | Something happened that people talk about (a god seen, a body found, a far-off king dead) | No |
+| `/world/story` | The player passed a checkpoint of the story | No |
+| `/world/history` | The game wants the history of news and the story so far, for its own screens | No |
 
 `/npc/message` answers with:
 
@@ -115,6 +123,20 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 `give`, `refuse`, `safety_break`. `target` is always one of the ids you sent in
 `scene.targets`, or `null`.
 
+In `scene` the game may also send `hour` (0 to 23) and `weather` (`clear`, `cloudy`,
+`fog`, `rain`, `snow`, `storm`), so the character knows if it is dark. `speaker` says
+who is talking: `self` (the player, also when it is left out), `wanderer` (Odin in
+disguise), `rig` (Heimdall in disguise), `odin`, `thor`, `freyja`, `loki`, `heimdall`, `hel`,
+one of the gods the game can raise (`vidar`, `vali`, `magni`, `modi`, `hermod`, `ull`,
+`forseti`, `bragi`), or `odin_voice`, `thor_voice`, `freyja_voice`, `loki_voice` or
+`heimdall_voice` when that god answers a prayer from afar and nobody is seen. A talk with a god is a talk of its own and is remembered as one. `as:<npcId>` is somebody who wears that character's
+face (Loki does): the listener takes them for that one, and remembers it so.
+
+When the character spoke first (a greeting in passing, a word after a bump) and the
+player chooses to answer, send what the character said as `said` with the player's
+first line. The character then answers as one who began the talk, and remembers it so.
+`said` only counts on the first line of a talk.
+
 Admin endpoints are `GET` with the header `Authorization: Bearer <ADMIN_TOKEN>`.
 They only read. The dashboard will use them.
 
@@ -123,6 +145,97 @@ They only read. The dashboard will use them.
 | `/admin/sessions` | Every player session |
 | `/admin/sessions/<id>` | Every NPC in that session: core and memories |
 | `/admin/security` | The last 200 security events |
+| `/admin/spend` | What Claude has cost, day by day, and this month against the budget |
+
+## The world's own memory
+
+The game tells the backend what has happened, and every villager knows it the next
+time they think or talk. No AI call is made for this.
+
+`/world/event` takes `kind` (one of the kinds in `src/news.js`; it only picks the
+picture in the game's history tab), `text` (what the villagers have heard, up to 200
+characters), `weight` (1 to 10), `gameDay`, and if wanted `title` (the headline in
+the tab), `place`, and `far: true` for word from far away. A villager has the five
+heaviest and freshest pieces in mind. Small things are forgotten after two weeks,
+great ones (weight 9 and 10) never. News of weight 8 or more, today, lets a villager
+who has already prayed pray once more.
+
+Heavy news (weight 8 and up) is on every mind. Smaller news is on the mind of a share
+of the villagers, by its weight, and always the same ones. In a talk a villager knows
+all of it, but brings up by themselves only what is heavy and at most a day old; the
+rest they speak of when asked for news.
+
+Every thought and talk also lists who lives in the village and what they do (from
+each character's `job`, and `works_at` if the game registers one), and a talk lists the
+named places the game last sent with a thought. A villager who is asked the way then
+points to real people and places instead of making some up.
+
+`/npc/gone` (`npcId`, `gameDay`) says that a villager is dead and buried. They stay on
+the others' list, marked as such, and nothing of theirs is deleted. Registering the
+same id again takes the mark away.
+
+`/world/story` takes `checkpoint` (an id), `title`, `gameDay`, and if wanted `knows`:
+one or two sentences on what that step changes for the people of the village. A
+checkpoint is reached once; sending it again changes nothing. The villagers have the
+last three `knows` in mind.
+
+`/world/history` answers with `events` (newest first) and `story` (in the order
+reached).
+
+The game writes these lines from its own fixed sentences. Never put in them what a
+player typed or what an AI wrote: they are kept between sessions and read by every
+villager. In a line the player is "the newcomer". The story's own secrets belong in
+the game's scripts, not in this repository.
+
+## How villagers think
+
+`/npc/think` gets where the villager is, where they can go, who is near, the hour,
+the weather and what just happened (`sights`, from a fixed list in `src/minds.js`).
+It answers:
+
+```json
+{
+  "mood": "afraid",
+  "thought": "Leif never came home.",
+  "steps": [
+    { "do": "talk_to", "with": "villager_Aud", "say": "Leif is gone.", "reply": "Hush. Not here.", "about": "villager_Leif", "tellId": 12, "at": null },
+    { "do": "go_home", "at": "home", "with": null, "say": "", "reply": "", "about": null }
+  ],
+  "prayer": { "id": 7, "god": "thor", "kind": "protection", "words": "Thor, keep the dead from my door." },
+  "hail": "Stay indoors tonight, stranger.",
+  "ifIBump": "Forgive me, my mind is elsewhere.",
+  "ifBumped": "Watch where you walk!",
+  "nextThinkIn": 45
+}
+```
+
+`hail`, `ifIBump` and `ifBumped` are words the game can let the villager say at once,
+with no new call: when the player walks close by, when the villager walks into
+somebody, and when somebody walks into the villager. Any of them may be empty. The
+sights `greeted_unanswered`, `bumped_by` and `bumped_into` tell the villager afterwards
+what came of it.
+
+`scene.people` are those close enough to walk over and talk to. `scene.sees` (may be
+left out) are those in sight whom the villager does not go over to just now: they can
+be hailed and watched, never walked up to. The game uses it to space out how often
+somebody comes over to the player. The backend has a rule of its own on top: a
+villager who has spoken with the player in the last ten minutes only sees them.
+
+- **Everyone thinks, always.** A villager somebody can see gets a new thought every
+  45 seconds, one nobody can see every 3 minutes. The game asks again after
+  `nextThinkIn` seconds. Until the answer comes, and whenever there is none, the
+  villager follows the game's own simple routine.
+- **Gossip is real.** Nothing is known until the words are spoken: the game calls
+  `/npc/told` with the `tellId` when the two stand together. A witness who is
+  stopped before that takes it with them. A rumour weighs less each time it is
+  passed on, so it dies out by itself.
+- **Prayers are the villager's own choice**, to a god they choose, at most once a day
+  unless something shakes them. `answer` is `granted`, `sign`, `spoke` or
+  `punished`. No answer for two days is remembered as silence, and trust in that
+  god cools a little. Thanks ask for nothing, so silence after them hurts nobody.
+- **Secrets.** An AI can only give away what it has been told, and this repository is
+  public. A secret that belongs to one character goes in that character's `core`,
+  which the game sends, never in `src/world.js`.
 
 ## How memory works
 
@@ -131,7 +244,10 @@ They only read. The dashboard will use them.
 | Core (job, personality, family, generation, sire...) | `npcs.core` | Forever |
 | Game events (the game saw it happen) | `memories`, source `game` | Forever |
 | Chat memories (the NPC's own summary of a talk) | `memories`, source `chat` | Forever (18+ setting), or until the player leaves |
-| Raw chat | `turns` | Until the conversation ends |
+| Gossip heard from others | `memories`, source `gossip` | Like chat memories. At most 40 for each villager, the weightiest are kept |
+| The last thought | `minds` | Until the next one |
+| Prayers and trust in the gods | `prayers`, `faith` | Prayers like chat memories, trust forever |
+| Raw chat | `turns` | Until the conversation ends, or the player leaves. A day at most if the game server crashed |
 
 A chat memory is a filled-in form, never the player's words: who, an event type
 from a fixed list, a mood from a fixed list, importance 1 to 10, and one short
@@ -159,8 +275,19 @@ and the safety break stays on.
 - All database commands use placeholders, so text can never become SQL.
 - A player can only touch their own session.
 - Per player: 2 seconds between messages, 300 messages a day.
-- Everyone together: 20,000 Claude calls a day. This is your spending cap.
-  At Haiku prices that is about 3 dollars a day at most. Lower it while testing.
+- Everyone together: 20,000 talk and memory calls a day (`GLOBAL_DAILY`).
+- Thinking has its own limits: 6,000 thoughts for each player a day and 60,000 for
+  everyone. Before that limit, a player who has played for many hours that day gets
+  slower villagers (half the pace after 2,000 thoughts, a quarter after 4,000).
+  Before the game is open to others, lower `THINK_PER_PLAYER_DAILY` to about 1,500,
+  so a few idle players cannot use up the money for everybody.
+- `MONTHLY_BUDGET_USD` (200) is the real cap in this code. The backend writes down what
+  every answer cost. Thinking may use 85 % of it and slows down when it runs ahead of
+  the calendar. Talking may use the rest, and stops when all of it is gone. A call
+  that failed on the way may cost a little without being counted, so also set a
+  monthly spend limit in the Claude Console. That one is the ceiling that always holds.
+- A Roblox user id is never sent to Claude. The player is "the newcomer" there.
+- Nothing is written for a player who has left, also when Claude was still answering.
 - Claude's answer is checked again: unknown actions become `none`, unknown
   targets are dropped, speech is cut to 200 characters.
 - A safety break returns fixed, human-written text, and the chat is wiped.
@@ -172,8 +299,6 @@ and the safety break stays on.
 ## Not built yet
 
 - Fading: merging and dropping old, unimportant memories over time.
-- NPC-to-NPC talk and gossip inside a session.
-- The dashboard website.
+- One shared village for several players at once. Today every player has their own
+  memories, and one session does the thinking.
 - The operations agent (daily security report).
-- Also set a monthly spend limit in the Claude Console. The cap in this code
-  is a second safety net, not the only one.

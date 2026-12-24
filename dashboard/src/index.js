@@ -152,11 +152,20 @@ function playerLabel(playerId, names) {
 
 const todayUtc = () => new Date().toISOString().slice(0, 10);
 
+// Millionths of a dollar, as the backend counts them, written as dollars.
+const dollars = (microUsd, decimals) => `$${((Number(microUsd) || 0) / 1e6).toFixed(decimals)}`;
+
+// How a god answered a prayer, in the words of the page.
+const ANSWER_WORDS = { granted: 'innfridd', sign: 'fekk eit teikn', spoke: 'guden svara', punished: 'straffa' };
+
 async function overview(env) {
   const now = Date.now();
   const today = todayUtc();
-  const [globalRow, activeRow, sessionRows, memoryRow, securityCount, recentSecurity] = await Promise.all([
+  const [globalRow, thinkRow, spendRows, waitingRow, activeRow, sessionRows, memoryRow, securityCount, recentSecurity] = await Promise.all([
     env.DB.prepare("SELECT day, count FROM rate_limits WHERE key = 'global'").first(),
+    env.DB.prepare("SELECT day, count FROM rate_limits WHERE key = 'think_global'").first(),
+    env.DB.prepare('SELECT day, purpose, calls, micro_usd FROM spend WHERE day >= ? ORDER BY day DESC').bind(`${today.slice(0, 7)}-01`).all(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM prayers WHERE answer IS NULL').first(),
     env.DB.prepare("SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE 'p:%' AND day = ?").bind(today).first(),
     env.DB.prepare(
       `SELECT s.id, s.player_id, s.created_at, s.last_seen, s.ended_at,
@@ -174,12 +183,30 @@ async function overview(env) {
   const calls = globalRow && globalRow.day === today ? globalRow.count : 0;
   const cap = Number(env.GLOBAL_DAILY) > 0 ? Number(env.GLOBAL_DAILY) : 20000;
   const percent = Math.min(100, Math.round((calls / cap) * 100));
+  const thoughts = thinkRow && thinkRow.day === today ? thinkRow.count : 0;
+
+  // What Claude has really cost: the backend writes it down call by call.
+  const budget = Number(env.MONTHLY_BUDGET_USD) > 0 ? Number(env.MONTHLY_BUDGET_USD) : 200;
+  const spentMicro = spendRows.results.reduce((sum, r) => sum + r.micro_usd, 0);
+  const spentPercent = Math.min(100, Math.round((spentMicro / (budget * 1e6)) * 100));
+  const days = new Map();
+  for (const r of spendRows.results) {
+    if (!days.has(r.day)) days.set(r.day, { day: r.day, total: 0 });
+    days.get(r.day)[r.purpose] = r;
+    days.get(r.day).total += r.micro_usd;
+  }
+  const cell = (row) => html`<td>${row ? row.calls : 0}</td>
+        <td>${dollars(row ? row.micro_usd : 0, 4)}</td>`;
 
   const body = html`
     <h1>Oversikt</h1>
     <div class="cards">
-      <div class="card"><div class="num">${calls}</div><div class="label">Claude-kall i dag av ${cap} (${percent} %)</div>
+      <div class="card"><div class="num">${dollars(spentMicro, 2)}</div><div class="label">Brukt på Claude denne månaden av $${budget} (${spentPercent} %)</div>
+        <div class="bar"><span class="w${Math.round(spentPercent / 5) * 5}"></span></div></div>
+      <div class="card"><div class="num">${thoughts}</div><div class="label">Tankar i dag (landsbyfolk som tenkjer sjølve)</div></div>
+      <div class="card"><div class="num">${calls}</div><div class="label">Claude-kall i dag av ${cap} (${percent} %), samtalar og minne</div>
         <div class="bar"><span class="w${Math.round(percent / 5) * 5}"></span></div></div>
+      <div class="card"><div class="num">${waitingRow ? waitingRow.n : 0}</div><div class="label">Bøner som ventar på svar frå ein gud</div></div>
       <div class="card"><div class="num">${activeRow ? activeRow.n : 0}</div><div class="label">Spelarar som har prata i dag</div></div>
       <div class="card"><div class="num">${sessions.length}</div><div class="label">Spelar-verder (sessions)</div></div>
       <div class="card"><div class="num">${memoryRow ? memoryRow.n : 0}</div><div class="label">Minne lagra hos NPC-ar</div></div>
@@ -197,6 +224,19 @@ async function overview(env) {
         <td>${s.memory_count}</td>
         <td class="dim">${when(s.created_at)}</td>
         <td>${s.ended_at ? html`<span class="tag">avslutta</span>` : html`<span class="tag game">open</span>`}</td>
+      </tr>`)}
+    </table>`}
+
+    <h2>Kostnad per dag denne månaden</h2>
+    ${days.size === 0 ? html`<p class="dim">Ingenting brukt enno denne månaden.</p>` : html`
+    <table>
+      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>I alt</th></tr>
+      ${[...days.values()].map((d) => html`<tr>
+        <td>${d.day}</td>
+        ${cell(d.think)}
+        ${cell(d.talk)}
+        ${cell(d.memory)}
+        <td>${dollars(d.total, 4)}</td>
       </tr>`)}
     </table>`}
 
@@ -261,7 +301,7 @@ async function sessionPage(env, sessionId) {
   const session = await env.DB.prepare('SELECT id, player_id, created_at, last_seen, ended_at FROM sessions WHERE id = ?').bind(sessionId).first();
   if (!session) return page('Ikkje funne', html`<h1>Fann ikkje denne spelar-verda</h1><p><a href="/">Tilbake</a></p>`, { status: 404 });
 
-  const [npcs, memories, turns, security] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -269,8 +309,20 @@ async function sessionPage(env, sessionId) {
     ).bind(sessionId).all(),
     env.DB.prepare('SELECT npc_id, role, text, created_at FROM turns WHERE session_id = ? ORDER BY id LIMIT 500').bind(sessionId).all(),
     env.DB.prepare('SELECT at, kind, detail, session_id, player_id FROM security_log WHERE session_id = ? ORDER BY id DESC LIMIT 50').bind(sessionId).all(),
+    env.DB.prepare('SELECT npc_id, mood, thought, game_day, updated_at FROM minds WHERE session_id = ?').bind(sessionId).all(),
+    env.DB.prepare('SELECT npc_id, god, level FROM faith WHERE session_id = ? ORDER BY level DESC, god').bind(sessionId).all(),
+    env.DB.prepare('SELECT npc_id, god, kind, words, game_day, answer FROM prayers WHERE session_id = ? ORDER BY id DESC LIMIT 500').bind(sessionId).all(),
+    env.DB.prepare(
+      `SELECT speaker AS npc_id, listener, about, say, reply, importance, told_on FROM tellings
+       WHERE session_id = ? ORDER BY id DESC LIMIT 500`,
+    ).bind(sessionId).all(),
+    env.DB.prepare('SELECT npc_id, speaker FROM talks WHERE session_id = ?').bind(sessionId).all(),
   ]);
   const names = await robloxNames([session.player_id]);
+
+  // Villagers speak of each other and of the player by id; the page says who.
+  const villagerNames = new Map(npcs.results.map((n) => [n.npc_id, n.name]));
+  const whoIs = (id) => (String(id) === String(session.player_id) ? 'spelaren' : villagerNames.get(id) || id);
 
   const byNpc = (rows) => {
     const map = new Map();
@@ -282,10 +334,21 @@ async function sessionPage(env, sessionId) {
   };
   const memoriesBy = byNpc(memories.results);
   const turnsBy = byNpc(turns.results);
+  const mindOf = new Map(minds.results.map((m) => [m.npc_id, m]));
+  const talkWith = new Map(talks.results.map((t) => [t.npc_id, t.speaker]));
+  const faithBy = byNpc(faith.results);
+  const prayersBy = byNpc(prayers.results);
+  const tellingsBy = byNpc(tellings.results);
+  const waiting = prayers.results.filter((p) => p.answer === null).length;
 
   const npcBlocks = npcs.results.map((n) => {
     const mems = memoriesBy.get(n.npc_id) || [];
     const talk = turnsBy.get(n.npc_id) || [];
+    const mind = mindOf.get(n.npc_id);
+    const beliefs = faithBy.get(n.npc_id) || [];
+    const prayed = prayersBy.get(n.npc_id) || [];
+    const told = tellingsBy.get(n.npc_id) || [];
+    const withWhom = talkWith.get(n.npc_id);
     return html`<section class="npc" id="npc-${n.npc_id}">
       <div class="npc-head">
         <h3>${n.name}</h3>
@@ -294,12 +357,15 @@ async function sessionPage(env, sessionId) {
         <span class="dim">· ${mems.length} minne</span>
       </div>
       ${coreList(n.core)}
+      ${mind ? html`<p class="mind"><span class="who">Tenkjer no:</span><span class="tag chat">${mind.mood}</span> <span class="thought">${mind.thought}</span>
+        <span class="dim">· dag ${mind.game_day} · ${ago(mind.updated_at)}</span></p>` : ''}
+      ${beliefs.length > 0 ? html`<p class="mind"><span class="who">Tru:</span>${beliefs.map((f, i) => html`${i ? ' · ' : ''}${f.god} ${f.level}/10`)}</p>` : ''}
       ${mems.length === 0 ? html`<p class="dim">Ingen minne enno.</p>` : html`
       <table>
         <tr><th>Viktig</th><th>Om</th><th>Kva</th><th>Humør</th><th>Notat</th><th>Dag</th><th>Kjelde</th></tr>
         ${mems.map((m) => html`<tr>
           <td><span class="beacon" title="${m.importance}/10">${beacon(m.importance)}</span></td>
-          <td>${m.about}</td>
+          <td>${whoIs(m.about)}</td>
           <td>${m.event_type}</td>
           <td>${m.mood || ''}</td>
           <td class="text">${m.note}</td>
@@ -307,7 +373,31 @@ async function sessionPage(env, sessionId) {
           <td><span class="tag ${m.source === 'game' ? 'game' : 'chat'}">${m.source === 'game' ? 'spel' : 'chat'}</span></td>
         </tr>`)}
       </table>`}
+      ${prayed.length > 0 ? html`<h2>Bøner (${prayed.length})</h2>
+      <table>
+        <tr><th>Dag</th><th>Til</th><th>Om</th><th>Orda</th><th>Svar</th></tr>
+        ${prayed.map((p) => html`<tr>
+          <td>${p.game_day}</td>
+          <td>${p.god}</td>
+          <td>${p.kind}</td>
+          <td class="text">${p.words}</td>
+          <td>${p.answer === null ? html`<span class="tag game">ventar på svar</span>` : html`<span class="tag">${ANSWER_WORDS[p.answer] || p.answer}</span>`}</td>
+        </tr>`)}
+      </table>` : ''}
+      ${told.length > 0 ? html`<h2>Sladder og nytt (${told.length})</h2>
+      <table>
+        <tr><th>Viktig</th><th>Til</th><th>Om</th><th>Sa</th><th>Fekk til svar</th><th>Dag</th></tr>
+        ${told.map((t) => html`<tr>
+          <td><span class="beacon" title="${t.importance}/10">${beacon(t.importance)}</span></td>
+          <td>til ${whoIs(t.listener)}</td>
+          <td>om ${whoIs(t.about)}</td>
+          <td class="text">${t.say}</td>
+          <td class="text">${t.reply}</td>
+          <td>${t.told_on === null ? html`<span class="dim">ikkje sagt enno</span>` : t.told_on}</td>
+        </tr>`)}
+      </table>` : ''}
       ${talk.length > 0 ? html`<h2>Samtale no (blir sletta når samtalen sluttar)</h2>
+      ${withWhom && withWhom !== 'self' ? html`<p class="dim">Snakkar med: ${withWhom}</p>` : ''}
       <ul class="chat">${talk.map((t) => html`<li><span class="who">${t.role === 'player' ? 'Spelar:' : `${n.name}:`}</span>${t.text}</li>`)}</ul>` : ''}
     </section>`;
   });
@@ -316,6 +406,7 @@ async function sessionPage(env, sessionId) {
     <p><a href="/">← Oversikt</a></p>
     <h1>${playerLabel(session.player_id, names)}</h1>
     <p class="dim">Verd ${session.id} · starta ${when(session.created_at)} · sist aktiv ${ago(session.last_seen)}${session.ended_at ? raw(` · avslutta ${esc(when(session.ended_at))}`) : ''}</p>
+    ${waiting > 0 ? html`<p><span class="tag game">${waiting} ${waiting === 1 ? 'bøn' : 'bøner'} ventar på svar</span> <span class="dim">Ein gud svarar i spelet med tasten I.</span></p>` : ''}
     <h2>NPC-ar og minna deira (${npcs.results.length})</h2>
     ${npcBlocks.length === 0 ? html`<p class="dim">Ingen NPC-ar i denne verda enno.</p>` : npcBlocks}
     <h2>Tryggleiks-hendingar for denne spelaren</h2>

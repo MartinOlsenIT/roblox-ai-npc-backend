@@ -99,7 +99,7 @@ The 8,000-character limit was checked after the whole body was read into memory.
 
 ### F-4: One shared secret for all game servers — Medium (design), accepted with mitigations
 
-Everything the game server sends is trusted once the secret matches, including which player is speaking. Session ids are predictable (`s_<userId>`) and user ids are public, so someone holding the secret could talk as any player, add game-event memories to any session, or end a player's session. They could not read data: the game endpoints return no stored data, and admin endpoints use a separate token.
+Everything the game server sends is trusted once the secret matches, including which player is speaking. Session ids are predictable (`s_<userId>`) and user ids are public, so someone holding the secret could talk as any player, add game-event memories to any session, or end a player's session. They could not read data: the game endpoints returned no stored data, and admin endpoints use a separate token. **Changed on 2026-12-23:** `/god/prayers` and `/npc/think` give back text that an AI wrote from stored memories, so whoever holds the secret can now also read the waiting prayers and new thoughts of a player who is in the game at that moment. A session that has ended gives nothing.
 
 **Mitigations in place:** the secret is never written in a script. In Studio it lives in Local Secrets; before the game is published it goes into Roblox's Secrets store with the backend's domain as the only allowed domain. It is a long random value, and the global cap limits cost.
 **Recommended:** a written rotation procedure (new value in Cloudflare and Roblox, then redeploy), and watching the dashboard for spikes in calls or `wrong_session` events.
@@ -116,6 +116,21 @@ D1 offers no read-only binding. The dashboard only runs `SELECT` statements, whi
 
 `/npc/event` is only called by the game server for things the game itself saw (a kill, a rescue). It does not take player input, so it has no ownership check.
 
+## 4b. Added on 2026-12-23: villagers that think
+
+The backend got endpoints for thinking, gossip and prayers. Separate AI review passes (correctness, security, use of the AI, the world itself) read the new code before it was merged, and a second pass tried to disprove each finding. What they found is fixed, and each fix has a test in `test/worker-minds.test.js`:
+
+| Finding | Fix |
+|---|---|
+| A Claude answer that came after the player had left was written back after the wipe | Every such write checks, in the same database statement, that the player is still here |
+| A villager's own thought could end its quote and pretend to be the line that says who is speaking | Thoughts are inside `<memories>`, and the speaker line comes after everything an AI or a player wrote |
+| Two talks at once could mix, so the player's words were kept as a god's | The last write clears the talk if somebody else has taken over |
+| One talk could be summarised many times at once, outside the limits | The talk is claimed and deleted in one statement before Claude is called, and counts against the player |
+| The monthly budget stopped thinking but not talking | Talking stops too when the whole budget is used |
+| A few idle players could use up the thinking for everybody | A heavy player slows down alone. The daily limit must be lowered before the game is open to others (README) |
+| A Roblox user id could reach Claude through `targets` or `sights` | Ids made of digits are never sent |
+| A half answer from Claude was treated as a whole one | Only a finished answer is used |
+
 ## 5. Not covered in this pass
 
 - **Roblox scripts** (`NpcTalkServer`, `NpcBrain`, the chat client). Next pass should check that the server takes the player from the RemoteEvent's own `player` argument and never from the payload, that chat actions such as feeding are permission-checked on the server, and that every NPC reply passes Roblox text filtering before it is shown.
@@ -126,7 +141,7 @@ D1 offers no read-only binding. The dashboard only runs `SELECT` statements, whi
 
 ```
 npm install
-npm test     # 112 tests, all passing
+npm test
 ```
 
-The fix for F-1 is in `src/index.js` (`reserveGlobal`, `reservePlayer`, `reserveCall`); the fix for F-2 is in `src/lib.js` (`buildUserContent`, `buildSystemPrompt`).
+The fix for F-1 is in `src/common.js` (`reserveGlobal`, `reservePlayer`, `reserveCall`); the fix for F-2 is in `src/lib.js` (`buildUserContent`, `buildSystem`).

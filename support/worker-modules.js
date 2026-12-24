@@ -1,0 +1,8 @@
+// The Worker's source files, for the tests that run the real Worker in
+// Miniflare. The first one is the entry point. A new file in src/ goes here too.
+import { fileURLToPath } from 'node:url';
+
+const SRC = fileURLToPath(new URL('../src/', import.meta.url));
+
+export const workerModules = ['index.js', 'common.js', 'mind-routes.js', 'minds.js', 'lib.js', 'world.js', 'news.js', 'world-routes.js']
+  .map((name) => ({ type: 'ESModule', path: SRC + name }));
