@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   NEWS_LIMITS, validateNewsRequest, validateStoryRequest, validateHistoryRequest,
-  pickNews, whenWord, shakenByNews, worldLines,
+  pickNews, whenWord, shakenByNews, worldLines, onMind,
 } from '../src/news.js';
 
 const me = { sessionId: 's_1', playerId: '1' };
@@ -71,12 +71,41 @@ test('nothing has happened: nothing is added to a prompt', () => {
   assert.deepEqual(worldLines({ news: [], story: [{ knows: '', gameDay: 1 }], today: 3 }), []);
 });
 
-test('the lines for a prompt', () => {
+test('the lines for a thought', () => {
   const lines = worldLines({
-    news: [row(1, 7, 3, { text: 'A body lay by the well, white as snow.', place: 'the well' }), row(2, 6, 2, { text: 'The king in the south is dead.', far: true })],
+    news: [row(1, 9, 3, { text: 'A body lay by the well, white as snow.', place: 'the well' }), row(2, 8, 2, { text: 'The king in the south is dead.', far: true })],
     story: [{ knows: 'one', gameDay: 1 }, { knows: '', gameDay: 1 }, { knows: 'two', gameDay: 2 }, { knows: 'three', gameDay: 2 }, { knows: 'four <b>', gameDay: 3 }],
     today: 3,
+    npcId: 'villager_Ketil',
   }).join('\n');
   assert.match(lines, /<world_now>\n- two\n- three\n- four b\n<\/world_now>/);
   assert.match(lines, /<news>\n- yesterday \(word from far away\): The king in the south is dead\.\n- today \(the well\): A body lay by the well, white as snow\.\n<\/news>/);
+  assert.doesNotMatch(lines, /old_news/);
+});
+
+test('small news is on the mind of some, heavy news of all, and always the same ones', () => {
+  const ids = Array.from({ length: 200 }, (_, i) => `villager_${i}`);
+  const share = (weight) => ids.filter((id) => onMind(id, row(7, weight, 1))).length / ids.length;
+  assert.equal(share(8), 1);
+  assert.equal(share(10), 1);
+  assert.equal(share(5) > 0.35 && share(5) < 0.65, true, String(share(5)));
+  assert.equal(share(2) > 0.08 && share(2) < 0.35, true, String(share(2)));
+  assert.equal(onMind('villager_3', row(7, 5, 1)), onMind('villager_3', row(7, 5, 1)));
+  // Another piece of news: other villagers have it in mind.
+  assert.notDeepEqual(ids.map((id) => onMind(id, row(7, 5, 1))), ids.map((id) => onMind(id, row(8, 5, 1))));
+  const nobody = ids.find((id) => !onMind(id, row(7, 5, 1)));
+  assert.deepEqual(worldLines({ news: [row(7, 5, 1)], today: 1, npcId: nobody }), []);
+});
+
+test('in a talk they know it all, but only the heavy and fresh is theirs to bring up', () => {
+  const lines = worldLines({
+    news: [row(1, 9, 3, { text: 'A body by the well.' }), row(2, 9, 1, { text: 'An old death.' }), row(3, 5, 3, { text: 'Ravens over the hall.' })],
+    today: 3,
+    talk: true,
+  }).join('\n');
+  assert.match(lines, /on everybody's lips right now:\n<news>\n- today: A body by the well\.\n<\/news>/);
+  assert.match(lines, /you do not bring them up yourself[^\n]*\n<old_news>\n- 2 days ago: An old death\.\n- today: Ravens over the hall\.\n<\/old_news>/);
+  const light = worldLines({ news: [row(3, 5, 3, { text: 'Ravens over the hall.' })], today: 3, talk: true }).join('\n');
+  assert.doesNotMatch(light, /<news>/);
+  assert.match(light, /<old_news>/);
 });

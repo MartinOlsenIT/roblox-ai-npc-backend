@@ -223,7 +223,7 @@ async function handleMessage(env, body, path) {
         names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])),
         told: toldRows.results.reverse(),
         said: opening,
-        world: worldLines({ news: newsRows.results.map(toNews), story: storyRows.results.map(toStory), today: scene.gameDay }),
+        world: worldLines({ news: newsRows.results.map(toNews), story: storyRows.results.map(toStory), today: scene.gameDay, talk: true }),
       }),
     }],
     tool: 'npc_act',

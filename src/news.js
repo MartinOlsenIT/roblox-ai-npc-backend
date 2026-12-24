@@ -96,10 +96,33 @@ export function whenWord(gameDay, today) {
 // Has something heavy happened today? Then a villager who has prayed may pray again.
 export const shakenByNews = (rows, today) => rows.some((r) => r.gameDay === today && r.weight >= NEWS_LIMITS.shaking);
 
+// Not everybody has small news on their mind. Heavy news is on every mind; of the
+// rest, a share of the villagers by the weight: news of weight 5 is on the mind of
+// every other one. Always the same ones for the same piece of news, so nobody
+// forgets and remembers by turns.
+export function onMind(npcId, n) {
+  if (n.weight >= NEWS_LIMITS.shaking) return true;
+  let h = 2166136261;
+  for (const ch of `${npcId}:${n.id}`) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % 10 < n.weight;
+}
+
+const newsLine = (n, today) => {
+  const where = n.far ? ' (word from far away)' : (n.place ? ` (${noTags(n.place)})` : '');
+  return `- ${whenWord(n.gameDay, today)}${where}: ${noTags(n.text)}`;
+};
+
 // The lines for a prompt. Empty when nothing has happened, so an old game that
 // never sends news gets the very same prompt as before.
 // story: [{ knows, gameDay }], oldest first.
-export function worldLines({ news = [], story = [], today }) {
+// In a thought (talk false) a villager has in mind what is on their own mind. In
+// a talk they know all of it, so that they can answer when asked, but only what
+// is heavy and fresh is theirs to bring up: without that rule everybody tells
+// every piece of news to everyone, every time.
+export function worldLines({ news = [], story = [], today, npcId = '', talk = false }) {
   const lines = [];
   const stands = story.filter((s) => s.knows).slice(-NEWS_LIMITS.storyInAPrompt);
   if (stands.length) {
@@ -107,18 +130,24 @@ export function worldLines({ news = [], story = [], today }) {
     for (const s of stands) lines.push(`- ${noTags(s.knows)}`);
     lines.push('</world_now>', '');
   }
-  const picked = pickNews(news, today);
-  if (picked.length) {
+  const picked = pickNews(talk ? news : news.filter((n) => onMind(npcId, n)), today);
+  const loud = talk ? picked.filter((n) => n.weight >= NEWS_LIMITS.shaking && today - n.gameDay <= 1) : picked;
+  const quiet = talk ? picked.filter((n) => !loud.includes(n)) : [];
+  if (loud.length) {
     lines.push(
-      'News that everybody in the village has heard. It is on your mind as much as it would be on the mind of ' +
-      'one like you; people speak of it, fear it or shrug at it, each in their own way:',
-      '<news>',
+      talk
+        ? 'News that is on everybody\'s lips right now:'
+        : 'News you have heard, as the whole village has. It is on your mind as much as it would be on the mind of ' +
+          'one like you; people speak of it, fear it or shrug at it, each in their own way:',
+      '<news>', ...loud.map((n) => newsLine(n, today)), '</news>', '',
     );
-    for (const n of picked) {
-      const where = n.far ? ' (word from far away)' : (n.place ? ` (${noTags(n.place)})` : '');
-      lines.push(`- ${whenWord(n.gameDay, today)}${where}: ${noTags(n.text)}`);
-    }
-    lines.push('</news>', '');
+  }
+  if (quiet.length) {
+    lines.push(
+      'Other things everybody here has heard. You know them, but you do not bring them up yourself: you speak of ' +
+      'them only if you are asked for news, or if the talk turns to them:',
+      '<old_news>', ...quiet.map((n) => newsLine(n, today)), '</old_news>', '',
+    );
   }
   return lines;
 }

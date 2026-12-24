@@ -159,6 +159,11 @@ heaviest and freshest pieces in mind. Small things are forgotten after two weeks
 great ones (weight 9 and 10) never. News of weight 8 or more, today, lets a villager
 who has already prayed pray once more.
 
+Heavy news (weight 8 and up) is on every mind. Smaller news is on the mind of a share
+of the villagers, by its weight, and always the same ones. In a talk a villager knows
+all of it, but brings up by themselves only what is heavy and at most a day old; the
+rest they speak of when asked for news.
+
 `/world/story` takes `checkpoint` (an id), `title`, `gameDay`, and if wanted `knows`:
 one or two sentences on what that step changes for the people of the village. A
 checkpoint is reached once; sending it again changes nothing. The villagers have the

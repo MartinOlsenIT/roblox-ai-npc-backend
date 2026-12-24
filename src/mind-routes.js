@@ -158,7 +158,7 @@ export async function handleThink(env, body, path) {
           .map((p) => ({ god: p.god, kind: p.kind, gameDay: p.game_day })),
         canPray,
         spokeLately,
-        world: worldLines({ news, story: storyRows.map(toStory), today: scene.gameDay }),
+        world: worldLines({ news, story: storyRows.map(toStory), today: scene.gameDay, npcId }),
       }),
     }],
     tool: 'npc_think',
