@@ -28,6 +28,8 @@ export const EVENT_TYPES = [
   ...TALK_EVENT_TYPES,
   'saw_god', 'blessed_by_god', 'punished_by_god', 'prayer_answered', 'prayer_unanswered', 'heard_from',
   'saw_power', 'found_body', 'went_missing',
+  // written by the backend from what the game says was seen (deeds.js)
+  'saw_deed', 'done_to_me',
 ];
 
 // A god in their own shape is known at sight. Said outright: told only "this is
@@ -72,6 +74,38 @@ export const SPEAKERS = {
   heimdall_voice: { about: 'heimdall', line: voiceOf('Heimdall') },
 };
 
+// Somebody who is not of the village and not the newcomer, and who can stand among
+// the villagers: a god in their own shape, or one of the two old men on the road.
+export const isGuest = (id) => typeof id === 'string' && (Object.hasOwn(GODS, id) || Object.hasOwn(OTHER_GODS, id) || id === 'wanderer' || id === 'rig');
+export const isGod = (id) => isGuest(id) && id !== 'wanderer' && id !== 'rig';
+const SHE = new Set(['freyja', 'hel']);
+
+// How such a one looks to a villager who sees them standing there.
+export function presenceOf(id) {
+  if (id === 'wanderer') return 'an old wanderer in a dark blue cloak and a broad hat, with one eye. A stranger: you do not know who he is';
+  if (id === 'rig') return 'an old man from the road, strong and straight for his years. A stranger: you do not know who he is';
+  const name = Object.hasOwn(GODS, id) ? GODS[id] : OTHER_GODS[id];
+  return SHE.has(id)
+    ? `${name} herself, the goddess, in her own shape. No human: you know at once who she is`
+    : `${name} himself, the god, in his own shape. No human: you know at once who he is`;
+}
+
+// One whom a god made, full-grown, and who was never born: { by, day } or null.
+// The game sends made_by (the god's id) and made_day in the core.
+export function madeOf(core) {
+  if (!isPlainObject(core) || !isGod(core.made_by)) return null;
+  return { by: Object.hasOwn(GODS, core.made_by) ? GODS[core.made_by] : OTHER_GODS[core.made_by], day: isInt(core.made_day, 0, 10_000_000) ? core.made_day : null };
+}
+
+// How long such a one has lived. Nothing for anybody else.
+export function madeLines(made, today) {
+  if (!made || made.day === null) return [];
+  const days = today - made.day;
+  if (days <= 0) return ['You were made today. This is the first day of your life: almost everything you see, you see for the first time.'];
+  if (days === 1) return ['You were made yesterday. This is the second day of your life.'];
+  return [`You were made ${days} days ago. That is all the life you have had.`];
+}
+
 // "as:<npcId>": somebody who wears that character's face (Loki does). Whoever
 // listens takes them for that one, and remembers the talk as a talk with that one.
 const FACE = 'as:';
@@ -101,7 +135,7 @@ export const WEATHERS = ['clear', 'cloudy', 'fog', 'rain', 'snow', 'storm'];
 export const LIMITS = {
   messageMax: 300,    // longest thing a player may say, in characters
   sayMax: 200,        // longest thing an NPC may say
-  noteMax: 120,       // longest free-text note in a memory
+  noteMax: 200,       // longest free-text note in a memory
   nameMax: 40,
   coreMax: 2000,      // size of an NPC's core, as JSON text
   targetsMax: 40,
@@ -380,8 +414,9 @@ export function buildSystem(npc, { rating } = {}) {
   ].join('\n');
 
   const core = npc.core || {};
+  const made = madeOf(core);
   const coreLines = Object.entries(core)
-    .filter(([key]) => key !== 'role')
+    .filter(([key]) => key !== 'role' && key !== 'made_by' && key !== 'made_day')
     .map(([key, value]) => `- ${key}: ${value}`)
     .join('\n');
   const role = typeof core.role === 'string' && Object.hasOwn(ROLE_KNOWLEDGE, core.role) ? ROLE_KNOWLEDGE[core.role] : null;
@@ -390,6 +425,15 @@ export function buildSystem(npc, { rating } = {}) {
     npc.kind === 'vampire'
       ? `You are ${npc.name}, one of the night folk, hiding among the living.`
       : `You are ${npc.name}, a living person.`,
+    ...(made ? [
+      '',
+      `You were never born. ${made.by} made you${made.day === null ? '' : `, on day ${made.day}`}: you stood up full-grown, alive, by a god's will, where a moment before there was nobody.`,
+      `- Before the moment you opened your eyes there is nothing. You have no childhood, no mother and no father, no kin, no home you grew up in, no years behind you. Never speak as if you had a past: no "when I was young", no "my father used to say", no "all my life", no "as always", no old habits, old friends or old griefs.`,
+      '- You can speak, and you know the world as it is written above the way one knows a thing from a dream: it was in you when you woke. But you have seen almost none of it with your own eyes. Ordinary things can be new and strange to you, and you may wonder at them or ask about them.',
+      `- You know that ${made.by} made you. What you feel about that (awe, thanks, fear, questions you cannot answer) is yours to decide.`,
+      '- Nobody in the village knew you before. What you know of them is only what you have seen and heard since you woke, and what you remember below.',
+      '- What is said about you below (a trade, a temper, a faith) is how you were made, not something you learned over years. If you are asked how long you have lived, or where you come from, you say it as it is.',
+    ] : []),
     '',
     'About you:',
     coreLines || '- (nothing recorded)',
@@ -418,6 +462,7 @@ const EVENT_WORDS = {
   saw_god: 'I saw {who} with my own eyes.', blessed_by_god: '{who} was good to me.', punished_by_god: '{who} was angry with me.',
   prayer_answered: '', prayer_unanswered: '', heard_from: 'Village talk about {who}.',
   saw_power: 'I saw {who} do what no human can do.', found_body: 'I found {who} dead.', went_missing: '{who} was gone one morning.',
+  saw_deed: '', done_to_me: '',
 };
 
 export function memoryLine(m, nameOf) {
@@ -440,13 +485,14 @@ export function namer({ playerId, names = {} }) {
   };
 }
 
-export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '', world = [] }) {
+export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '', world = [], made = null }) {
   const nameOf = namer({ playerId, names });
   const when = scene.hour === undefined ? '' : `, ${timeOfDay(scene.hour)}`;
   const weather = scene.weather === undefined ? '' : ` The weather: ${scene.weather}.`;
 
   return [
     `It is day ${scene.gameDay}${when}.${weather} You are at: ${scene.place}.`,
+    ...madeLines(made, scene.gameDay),
     `Allowed targets: ${scene.targets.map((t) => targetForAi(t, playerId)).join(', ') || '(none)'}`,
     '',
     // Written by the game, never by a player or an AI (news.js).
@@ -521,7 +567,7 @@ export function memoryTool() {
         event_type: { type: 'string', enum: TALK_EVENT_TYPES },
         mood: { type: 'string', enum: MOODS, description: 'How it left you feeling.' },
         importance: { type: 'integer', description: '1 = small talk, 10 = life-changing.' },
-        note: { type: 'string', description: 'One short sentence from your point of view. Claims people made are recorded as claims, not facts.' },
+        note: { type: 'string', description: 'One or two short sentences from your point of view: what the talk was about, and what you will want to remember of it (a name, a promise, a request, a threat, something they told you about themselves). Under 180 characters. Claims people made are recorded as claims, not facts.' },
       },
       required: ['event_type', 'mood', 'importance', 'note'],
       additionalProperties: false,

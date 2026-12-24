@@ -10,6 +10,7 @@
 // /npc/think and /npc/message, which read it with worldStatements below.
 
 import { json, badRequest, logSecurity, takeAllowance } from './common.js';
+import { madeOf } from './lib.js';
 import { NEWS_LIMITS, validateNewsRequest, validateStoryRequest, validateHistoryRequest, validateGoneRequest } from './news.js';
 
 // The two questions a thought or a talk asks about the world.
@@ -44,7 +45,7 @@ export function otherPeople(npcRows, npcId, goneRows = []) {
     try { core = JSON.parse(r.core) || {}; } catch { /* a core that cannot be read says nothing */ }
     const gone = buried.has(r.npc_id);
     return {
-      name: r.name, gone, job: typeof core.job === 'string' ? core.job : '',
+      name: r.name, gone, made: madeOf(core), job: typeof core.job === 'string' ? core.job : '',
       worksAt: !gone && typeof core.works_at === 'string' ? core.works_at : '',
     };
   }).sort((a, b) => Number(a.gone) - Number(b.gone));

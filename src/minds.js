@@ -10,14 +10,18 @@
 
 import {
   MOODS, WEATHERS, cleanText, validateId, isInt, isPlainObject, noTags, namer, memoryLine, toldLines, timeOfDay,
+  isGuest, isGod, presenceOf, madeLines,
 } from './lib.js';
 import { GODS } from './world.js';
+import { deedOf, deedLine, deedShakes } from './deeds.js';
 
 // ---------------------------------------------------------------------------
 // Fixed lists. The AI and the game can only pick from these.
 // ---------------------------------------------------------------------------
 
-export const STEPS = ['stroll', 'work', 'rest', 'talk_to', 'watch', 'go_home', 'hide'];
+export const STEPS = ['stroll', 'work', 'rest', 'talk_to', 'watch', 'go_home', 'hide', 'kneel', 'flee', 'attack'];
+// What a game from before the villagers had eyes does instead of the three last ones.
+const OLD_STEP = { kneel: 'watch', flee: 'hide', attack: 'watch' };
 
 export const PRAYER_KINDS = [
   'thanks', 'protection', 'healing', 'weather', 'food', 'love', 'courage', 'revenge', 'grief', 'a_sign',
@@ -48,7 +52,11 @@ export const SIGHTS = {
   saw_god: 'You saw a god with your own eyes: {who}.',
   sign_from_god: 'You were given a sign that can only have come from {who}.',
   feast: 'There is a feast in the longhouse.',
+  // What somebody did, in full: who, what, to whom, by what means (deeds.js writes the words).
+  saw_deed: '',
+  was_done: '',
 };
+const isDeed = (s) => s.what === 'saw_deed' || s.what === 'was_done';
 
 // Sights big enough that somebody may pray again though they prayed today.
 const SHAKING = new Set([
@@ -74,7 +82,7 @@ const KIND_WORDS = {
 export const MIND_LIMITS = {
   thoughtMax: 140,
   spokenMax: 160,
-  quickMax: 80,            // a word in passing, or what one says in a bump
+  quickMax: 80,            // a word in passing, what one says in a bump, what bursts out at a shock
   prayerMax: 200,
   stepsMax: 3,
   listMax: 16,             // places or people in one scene
@@ -127,10 +135,22 @@ export function validateThinkRequest(body) {
 
   const sights = scene.sights === undefined ? [] : scene.sights;
   if (!Array.isArray(sights) || sights.length > MIND_LIMITS.sightsMax) return fail('bad sights');
+  const seen = [];
   for (const s of sights) {
     if (!isPlainObject(s) || !Object.hasOwn(SIGHTS, s.what)) return fail('bad sight');
     if (s.who !== undefined && !validateId(s.who)) return fail('bad sight');
+    if (!isDeed(s)) {
+      seen.push({ what: s.what, who: s.who || null });
+      continue;
+    }
+    if (s.whom !== undefined && !validateId(s.whom)) return fail('bad sight');
+    for (const key of ['deed', 'how', 'power']) if (s[key] !== undefined && !validateId(s[key])) return fail('bad sight');
+    // A deed or a power this backend has no words for is left out, not refused:
+    // a newer game must not make the villagers fall silent.
+    const sight = { what: s.what, who: s.who || null, deed: s.deed, whom: s.what === 'was_done' ? null : s.whom || null, how: s.how || null, power: s.power || null };
+    if (deedOf(sight)) seen.push(sight);
   }
+  if (scene.eyes !== undefined && typeof scene.eyes !== 'boolean') return fail('bad eyes');
 
   return {
     ok: true,
@@ -145,7 +165,9 @@ export function validateThinkRequest(body) {
         hour: scene.hour,
         weather,
         near: scene.near === true,
-        sights: sights.map((s) => ({ what: s.what, who: s.who || null })),
+        sights: seen,
+        // A game whose villagers can kneel, run and strike, and cry out at once.
+        eyes: scene.eyes === true,
       },
     },
   };
@@ -188,41 +210,46 @@ export function faithWord(level) {
 // shook them. The choice to do it is always the villager's own.
 export function mayPray({ lastPrayerDay, gameDay, sights, shaken = false }) {
   if (lastPrayerDay === null || lastPrayerDay === undefined || lastPrayerDay !== gameDay) return true;
-  return shaken || sights.some((s) => SHAKING.has(s.what));
+  return shaken || sights.some((s) => SHAKING.has(s.what) || (isDeed(s) && deedShakes(s)));
 }
 
 // people: [{ id, name, job, temper }] for villagers close by. names: every villager
 // in this world, also the absent and the dead, because most talk is about them.
 // The player shows up only as "the newcomer", never as an id.
-export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [] }) {
+export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [], made = null }) {
   const nameOf = namer({ playerId, names: { ...names, ...Object.fromEntries(people.map((p) => [p.id, p.name])) } });
   const idFor = (id) => (id === playerId ? NEWCOMER : id);
   const inSight = scene.people.map((id) => {
     if (id === playerId) return `- ${NEWCOMER}: the newcomer`;
+    if (isGuest(id)) return `- ${id}: ${presenceOf(id)}`;
     const p = people.find((x) => x.id === id);
     if (!p) return null;
     const about = [noTags(p.job), noTags(p.temper)].filter(Boolean).join(', ');
     return `- ${id}: ${noTags(p.name)}${about ? ` (${about})` : ''}`;
   }).filter(Boolean);
   // Whom there is something to say about, besides those who stand here.
-  const talkedAbout = [...new Set([...memories.map((m) => m.about), ...scene.sights.map((s) => s.who)])]
-    .filter((id) => id === playerId || Object.hasOwn(names, id))
+  const talkedAbout = [...new Set([...memories.map((m) => m.about), ...scene.sights.flatMap((s) => [s.who, s.whom])])]
+    .filter((id) => id === playerId || Object.hasOwn(names, id) || isGuest(id))
     .filter((id) => !scene.people.includes(id));
 
-  const sees = (scene.sees || []).filter((id) => id === playerId || Object.hasOwn(names, id));
+  const sees = (scene.sees || []).filter((id) => id === playerId || Object.hasOwn(names, id) || isGuest(id));
+  // The one from outside who is here now: the newcomer, or a god, or an old man from the road.
+  const visitor = guestIn(scene) || playerId;
+  const god = isGod(visitor) ? nameOf(visitor) : null;
+  const them = visitor === playerId ? 'the newcomer' : (god || nameOf(visitor));
+  const seenLine = (s) => (isDeed(s) ? deedLine(s, nameOf) : SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone')));
   const lines = [
     `It is day ${scene.gameDay}, ${timeOfDay(scene.hour)}. The weather: ${scene.weather}.`,
+    ...madeLines(made, scene.gameDay),
     `You are at: ${scene.place}.`,
     `Places you can go to: ${scene.places.join(', ') || '(none)'}`,
     'People close enough to talk to:',
     ...(inSight.length ? inSight : ['- (nobody)']),
-    ...(sees.length ? ['In sight, but you do not go over to them now:', ...sees.map((id) => `- ${idFor(id)}: ${nameOf(id)}`)] : []),
+    ...(sees.length ? ['In sight, but you do not go over to them now:', ...sees.map((id) => `- ${idFor(id)}: ${isGuest(id) ? presenceOf(id) : nameOf(id)}`)] : []),
     ...(talkedAbout.length ? [`Others you can speak about: ${talkedAbout.map((id) => `${idFor(id)} (${nameOf(id)})`).join(', ')}`] : []),
     '',
     'What just happened:',
-    ...(scene.sights.length
-      ? scene.sights.map((s) => `- ${SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone'))}`)
-      : ['- (nothing out of the ordinary)']),
+    ...(scene.sights.length ? scene.sights.map((s) => `- ${seenLine(s)}`) : ['- (nothing out of the ordinary)']),
     '',
     ...world,
     'What you remember:',
@@ -244,19 +271,37 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
       : 'You have prayed today. Do not pray again now.',
     'What you have already told somebody is old news to them.',
     // Without this, everybody who sees the newcomer walks over to them, every time.
-    ...(scene.people.includes(playerId) ? [
-      'The newcomer is close by. A word in passing (hail) is enough most times. Walk over and talk to them (talk_to) ' +
+    // Something was done right in front of them: nobody goes on as before.
+    ...(scene.sights.some(isDeed) ? [
+      'What you just saw comes first now. You do not go on with what you were doing as if nothing had happened: by your own ' +
+      'temper, faith and courage you cry out, stare, kneel, run, go home and bar the door, go to help the one it was done to, ' +
+      'tell somebody close by what you saw, or go at the one who did it. Your thought, your steps and your words are about it.',
+    ] : []),
+    // A god among them, in plain sight.
+    ...(god ? [
+      `${god} is here among you, in plain sight. Nobody goes on as if nothing were there when a god walks in the village. What you do is for ` +
+      'your own faith, temper and courage to decide: stand and look (watch), go down on your knees (kneel), go over with what weighs on ' +
+      'you (talk_to, when you may), keep well away, go home and bar the door, or run (flee). Your thought is about this now, unless something worse is at hand. ' +
+      'Your hail is what you would call out if the god came close by you.',
+    ] : []),
+    ...(scene.people.includes(visitor) && !god ? [
+      `${visitor === playerId ? 'The newcomer' : 'The old man'} is close by. A word in passing (hail) is enough most times. Walk over and talk to them (talk_to) ` +
       'only when you have something real to say to them, and not again when you just have.',
     ] : []),
-    ...(sees.includes(playerId) ? [
+    ...(sees.includes(visitor) ? [
       // So that what they think fits what they are let to do.
-      ...(spokeLately ? ['You spoke with the newcomer a short while ago. You have said your piece: you let them be for now, and do not plan to go over again.'] : []),
-      'A word in passing (hail) is all you have for the newcomer now.',
+      ...(spokeLately ? [`You spoke with ${them} a short while ago. You have said your piece: you do not plan to go over again now.`] : []),
+      ...(god ? ['You do not go over to the god now: others are before you. You can still watch, kneel, call out, or get away.'] : ['A word in passing (hail) is all you have for the newcomer now.']),
     ] : []),
     '',
     'Decide with the npc_think tool what you do for the next little while.',
   );
   return lines.join('\n');
+}
+
+// The one from outside who stands in this scene as something else than the newcomer, or null.
+export function guestIn(scene) {
+  return [...scene.people, ...(scene.sees || [])].find(isGuest) || null;
 }
 
 export function npcThinkTool() {
@@ -276,9 +321,14 @@ export function npcThinkTool() {
           items: {
             type: 'object',
             properties: {
-              do: { type: 'string', enum: STEPS },
+              do: {
+                type: 'string',
+                enum: STEPS,
+                description: 'watch: stand and look. talk_to: go over and speak. kneel: go down on your knees where you stand. ' +
+                  'flee: run from what frightens you. attack: go at somebody with fists or whatever is at hand, only when rage or duty is stronger than your fear; most people never do.',
+              },
               at: text('One of the places you can go to, or "here".'),
-              with: text('For talk_to: the id of one person close enough to talk to. Otherwise "nobody".'),
+              with: text('For talk_to: the id of one person close enough to talk to. For attack: the id of the one you go at. Otherwise "nobody".'),
               say: text('Words you speak aloud, one short sentence under 140 characters, or "" for silence.'),
               reply: text('For talk_to with a villager: what they answer, in their own manner, under 140 characters. Otherwise "".'),
               about: text('For talk_to: the id of the person your words are about, or "nobody".'),
@@ -290,11 +340,12 @@ export function npcThinkTool() {
         pray_to: { type: 'string', enum: ['nobody', ...Object.keys(GODS)] },
         pray_for: { type: 'string', enum: ['nothing', ...PRAYER_KINDS] },
         prayer: text('The words of your prayer, in your own voice, under 180 characters, or "" if you do not pray.'),
-        hail: text('A few words you call out if the newcomer walks close by you: a greeting, a warning, a grumble, as you feel now. Under 60 characters, or "" if you would say nothing.'),
+        hail: text('A few words you call out if the newcomer, or whoever else walks among you, comes close by you: a greeting, a warning, a grumble, as you feel now. Under 60 characters, or "" if you would say nothing.'),
+        gasp: text('What bursts out of you, aloud, if something shocking is done right in front of you this moment (a killing, a wonder, an outrage): a cry, an oath, a god\'s name, a plea. Yours, in your own manner. Name nobody. Under 50 characters.'),
         if_i_bump: text('What you say if you walk into somebody by mistake. Under 60 characters.'),
         if_bumped: text('What you say if somebody walks into you. Under 60 characters.'),
       },
-      required: ['thought', 'mood', 'steps', 'pray_to', 'pray_for', 'prayer', 'hail', 'if_i_bump', 'if_bumped'],
+      required: ['thought', 'mood', 'steps', 'pray_to', 'pray_for', 'prayer', 'hail', 'gasp', 'if_i_bump', 'if_bumped'],
       additionalProperties: false,
     },
   };
@@ -330,16 +381,26 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
     if (!isPlainObject(raw) || !STEPS.includes(raw.do)) continue;
     const at = scene.places.includes(raw.at) ? raw.at : null;
     const say = spoken(raw.say);
+    let act = scene.eyes || !Object.hasOwn(OLD_STEP, raw.do) ? raw.do : OLD_STEP[raw.do];
+    const partner = real(raw.with);
 
-    if (raw.do !== 'talk_to') {
+    if (act === 'attack') {
+      // Going at somebody needs somebody who is really there, near or in sight. Never at oneself.
+      const there = scene.people.includes(partner) || (scene.sees || []).includes(partner);
+      if (there && (listeners.includes(partner) || known.includes(partner) || partner === playerId || isGuest(partner))) {
+        steps.push({ do: 'attack', at: null, with: partner, say, reply: '', about: null });
+        continue;
+      }
+      act = 'watch';
+    }
+    if (act !== 'talk_to') {
       // Standing and looking twice on end is once.
       const last = steps.at(-1);
-      if (raw.do === 'watch' && last && last.do === 'watch' && last.at === at) continue;
-      steps.push({ do: raw.do, at, with: null, say, reply: '', about: null });
+      if (act === 'watch' && last && last.do === 'watch' && last.at === at) continue;
+      steps.push({ do: act, at: act === 'kneel' || act === 'flee' ? null : at, with: null, say, reply: '', about: null });
       continue;
     }
     // Talking needs somebody who is really there, and something to say.
-    const partner = real(raw.with);
     // They wanted to go over to somebody they are not to go over to now: they stand and look.
     if ((scene.sees || []).includes(partner)) {
       if (!steps.some((s) => s.do === 'watch')) steps.push({ do: 'watch', at: null, with: null, say: '', reply: '', about: null });
@@ -347,7 +408,7 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
     }
     if (!scene.people.includes(partner) || say === '') continue;
     const villager = listeners.includes(partner);
-    if (!villager && partner !== playerId) continue;
+    if (!villager && partner !== playerId && !isGuest(partner)) continue;
     const about = real(raw.about);
     steps.push({
       do: 'talk_to',
@@ -356,7 +417,7 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
       say,
       // Nobody but the player decides what the player answers.
       reply: villager ? spoken(raw.reply) : '',
-      about: about !== partner && (about === playerId || known.includes(about)) ? about : null,
+      about: about !== partner && (about === playerId || known.includes(about) || isGuest(about)) ? about : null,
     });
   }
   if (steps.length === 0) steps.push({ do: 'stroll', at: null, with: null, say: '', reply: '', about: null });
@@ -374,6 +435,7 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
     prayer,
     // Said at once by the game when the moment comes, with no new call to the AI.
     hail: spoken(input.hail, MIND_LIMITS.quickMax),
+    gasp: spoken(input.gasp, MIND_LIMITS.quickMax),
     ifIBump: spoken(input.if_i_bump, MIND_LIMITS.quickMax),
     ifBumped: spoken(input.if_bumped, MIND_LIMITS.quickMax),
   };

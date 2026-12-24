@@ -29,6 +29,7 @@ import {
   whoSpeaks,
   openingLine,
   namer,
+  madeOf,
 } from './lib.js';
 import {
   json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc,
@@ -43,9 +44,9 @@ import {
 import { worldLines, villageLines } from './news.js';
 
 const MAX_BODY_CHARS = 8000;
-const TURNS_SENT_TO_CLAUDE = 6;   // short-term memory: last 3 exchanges
-const TURNS_KEPT = 12;
-const MEMORIES_SENT_TO_CLAUDE = 5;
+const TURNS_SENT_TO_CLAUDE = 16;  // short-term memory: the last 8 exchanges (3 was too few: they forgot what was said a minute ago)
+const TURNS_KEPT = 30;
+const MEMORIES_SENT_TO_CLAUDE = 8;
 const MEMORIES_CONSIDERED = 200;
 const TOLD_SENT_TO_CLAUDE = 3;
 const CHAT_KEPT_AT_MOST_MS = 24 * 3600 * 1000;
@@ -228,6 +229,7 @@ async function handleMessage(env, body, path) {
       role: 'user',
       content: buildUserContent({
         message, scene, memories, playerId, npcId, speaker, mind,
+        made: madeOf(JSON.parse(npc.core)),
         names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])),
         told: toldRows.results.reverse(),
         said: opening,

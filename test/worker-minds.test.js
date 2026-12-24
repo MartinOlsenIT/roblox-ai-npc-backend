@@ -96,7 +96,7 @@ test('a villager thinks and gets something to do', async () => {
   assert.deepEqual(r.body, {
     mood: 'calm', thought: 'The nets are torn.',
     steps: [{ do: 'work', at: 'boathouse', with: null, say: '', reply: '', about: null }],
-    prayer: null, hail: '', ifIBump: '', ifBumped: '', nextThinkIn: 45,
+    prayer: null, hail: '', gasp: '', ifIBump: '', ifBumped: '', nextThinkIn: 45,
   });
   assert.match(prompt(), /Aud \(weaver, gossipy\)/);
 });

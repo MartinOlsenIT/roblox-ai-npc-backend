@@ -164,7 +164,7 @@ export function worldLines({ news = [], story = [], today, npcId = '', talk = fa
 // Who lives here and what they do, and which places have a name. Without this a
 // villager who is asked the way makes up a smith, a smithy and the road to it,
 // and the next villager makes up another.
-// people: [{ name, job, worksAt, gone }] (not the one who is asked). places: ids.
+// people: [{ name, job, worksAt, gone, made }] (not the one who is asked). places: ids.
 export function villageLines({ people = [], places = [] }) {
   const lines = [];
   const known = people.filter((p) => p.name).slice(0, 80);
@@ -176,7 +176,9 @@ export function villageLines({ people = [], places = [] }) {
     );
     for (const p of known) {
       const what = [noTags(p.job || ''), p.worksAt ? `at ${noTags(p.worksAt)}` : ''].filter(Boolean).join(', ');
-      lines.push(`- ${noTags(p.name)}${what ? `: ${what}` : ''}${p.gone ? ' (dead and buried)' : ''}`);
+      // One a god made: the whole village knows it, as it knows everything.
+      const made = p.made ? ` (not born: ${p.made.by} made them full-grown${p.made.day === null ? '' : `, on day ${p.made.day}`})` : '';
+      lines.push(`- ${noTags(p.name)}${what ? `: ${what}` : ''}${made}${p.gone ? ' (dead and buried)' : ''}`);
     }
     lines.push('</people>');
   }

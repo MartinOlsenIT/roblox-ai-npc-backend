@@ -8,7 +8,7 @@
 //
 // The game decides who may act as a god. These routes trust the game secret.
 
-import { pickMemories } from './lib.js';
+import { pickMemories, namer, madeOf } from './lib.js';
 import {
   json, badRequest, logSecurity, loadNpc, toMemory, limitsFrom,
   takeAllowance, askCharacter, spendThisMonth, WHILE_HERE,
@@ -17,13 +17,16 @@ import {
   ANSWERS, MIND_LIMITS,
   validateThinkRequest, validateToldRequest, validateAnswerRequest,
   buildThinkContent, sanitizeThought, mayPray, gossipWeight,
-  answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord,
+  answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord, guestIn,
 } from './minds.js';
+import { deedMemory } from './deeds.js';
 import { GODS } from './world.js';
 import { worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, goneStatement } from './world-routes.js';
 import { worldLines, shakenByNews, villageLines, PLACES_KEPT } from './news.js';
 
-const MEMORIES_IN_A_THOUGHT = 5;
+const MEMORIES_IN_A_THOUGHT = 6;
+// So many things seen in one day are kept for good, the heaviest first come. What is done to oneself always is.
+const DEEDS_KEPT_A_DAY = 6;
 const PRAYERS_IN_A_THOUGHT = 2;
 const TOLD_IN_A_THOUGHT = 4;
 
@@ -92,6 +95,8 @@ export async function handleThink(env, body, path) {
   if (!mine) return slower('player_daily', 3600);
   if (!(await takeAllowance(env, 'think_global', { daily: limits.thinkGlobalDaily }))) return slower('global_daily', 3600);
   const pace = Math.max(budget.pace, playerPace(mine));
+  // The one from outside who is here: the newcomer, or a god or an old man from the road in their place.
+  const visitor = guestIn(scene) || playerId;
 
   const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows] = (await env.DB.batch([
     env.DB.prepare(
@@ -109,13 +114,13 @@ export async function handleThink(env, body, path) {
       `SELECT listener, say, reply FROM tellings
        WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?`,
     ).bind(sessionId, npcId, TOLD_IN_A_THOUGHT),
-    // When did this one last speak with the newcomer: words of their own that were said, or a talk that is over.
+    // When did this one last speak with the one who is here: words of their own that were said, or a talk that is over.
     env.DB.prepare(
       `SELECT MAX(
          COALESCE((SELECT MAX(created_at) FROM tellings WHERE session_id = ? AND speaker = ? AND listener = ? AND told_on IS NOT NULL), 0),
          COALESCE((SELECT MAX(created_at) FROM memories WHERE session_id = ? AND npc_id = ? AND about = ? AND source = 'chat'), 0)
        ) AS at`,
-    ).bind(sessionId, npcId, playerId, sessionId, npcId, playerId),
+    ).bind(sessionId, npcId, visitor, sessionId, npcId, visitor),
     ...worldStatements(env, sessionId),
     placesStatement(env, sessionId),
     goneStatement(env, sessionId),
@@ -123,8 +128,8 @@ export async function handleThink(env, body, path) {
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
   const spokeLately = Date.now() - spoke[0].at < MIND_LIMITS.againMs;
-  if (scene.people.includes(playerId) && spokeLately) {
-    scene = { ...scene, people: scene.people.filter((id) => id !== playerId), sees: [...scene.sees, playerId] };
+  if (scene.people.includes(visitor) && spokeLately) {
+    scene = { ...scene, people: scene.people.filter((id) => id !== visitor), sees: [...scene.sees, visitor] };
   }
 
   await closeOldPrayers(env, sessionId, npcId, prayerRows, scene.gameDay);
@@ -150,7 +155,8 @@ export async function handleThink(env, body, path) {
         playerId,
         people,
         names,
-        memories: pickMemories(allMemories, { aboutId: playerId, today: scene.gameDay, limit: MEMORIES_IN_A_THOUGHT }),
+        memories: pickMemories(allMemories, { aboutId: visitor, today: scene.gameDay, limit: MEMORIES_IN_A_THOUGHT }),
+        made: madeOf(JSON.parse(npc.core)),
         told: toldRows.reverse(),
         mind: mind[0] || null,
         faith: Object.fromEntries(faithRows.map((r) => [r.god, r.level])),
@@ -218,6 +224,23 @@ export async function handleThink(env, body, path) {
        ON CONFLICT(session_id) DO UPDATE SET list = excluded.list, updated_at = excluded.updated_at`,
     ).bind(sessionId, placeList, stamp));
   }
+  // What was done in front of them stays with them. The game may tell the same thing twice
+  // (a thought that failed is asked again): the same words on the same day are one memory.
+  const nameOf = namer({ playerId, names });
+  for (const sight of scene.sights) {
+    const m = sight.what === 'saw_deed' || sight.what === 'was_done' ? deedMemory(sight, nameOf) : null;
+    if (!m) continue;
+    writes.push(env.DB.prepare(
+      `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+       SELECT ?, ?, 'game', ?, ?, ?, ?, ?, ?, ?
+       WHERE NOT EXISTS (SELECT 1 FROM memories WHERE session_id = ? AND npc_id = ? AND note = ? AND game_day = ?)
+         AND (? = 'done_to_me' OR (SELECT COUNT(*) FROM memories
+              WHERE session_id = ? AND npc_id = ? AND event_type = 'saw_deed' AND game_day = ?) < ?)`,
+    ).bind(
+      sessionId, npcId, m.about, m.eventType, m.mood, m.importance, m.note, scene.gameDay, stamp,
+      sessionId, npcId, m.note, scene.gameDay, m.eventType, sessionId, npcId, scene.gameDay, DEEDS_KEPT_A_DAY,
+    ));
+  }
   const done = (await env.DB.batch(writes)).map((r) => r.results);
   if (done[0].length === 0) return sessionOver(); // the player left while Claude was thinking
   const ids = done.slice(3, firstExtra).map((r) => r[0].id);
@@ -229,6 +252,7 @@ export async function handleThink(env, body, path) {
     steps: thought.steps,
     prayer: thought.prayer ? { id: ids.at(-1), ...thought.prayer } : null,
     hail: thought.hail,
+    gasp: thought.gasp,
     ifIBump: thought.ifIBump,
     ifBumped: thought.ifBumped,
     nextThinkIn: nextThinkIn(scene.near, pace),

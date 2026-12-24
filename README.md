@@ -19,6 +19,7 @@ shared secret.
 | `src/world.js` | **The world book**: where, when, who rules, the gods, the night. Every AI character gets the same one. Change the lore here, and only here |
 | `src/lib.js` | The rules for talking: validation, rate limits, what the AI may return, the memory form |
 | `src/minds.js` | The rules for thinking: thoughts, plans, gossip, prayers, faith, and what it all may cost |
+| `src/deeds.js`, `src/powers.js` | **The villagers' eyes**: everything somebody can be seen to do, and every god's power, in the words of one who stands there and sees it |
 | `src/index.js` | The backend: endpoints for talking, the owner's pages |
 | `src/mind-routes.js` | The endpoints for thinking, gossip and prayers |
 | `src/common.js` | What both share: the database helpers, the limits, the Claude call |
@@ -203,15 +204,16 @@ It answers:
   ],
   "prayer": { "id": 7, "god": "thor", "kind": "protection", "words": "Thor, keep the dead from my door." },
   "hail": "Stay indoors tonight, stranger.",
+  "gasp": "Thor keep us!",
   "ifIBump": "Forgive me, my mind is elsewhere.",
   "ifBumped": "Watch where you walk!",
   "nextThinkIn": 45
 }
 ```
 
-`hail`, `ifIBump` and `ifBumped` are words the game can let the villager say at once,
-with no new call: when the player walks close by, when the villager walks into
-somebody, and when somebody walks into the villager. Any of them may be empty. The
+`hail`, `gasp`, `ifIBump` and `ifBumped` are words the game can let the villager say at once,
+with no new call: when the player walks close by, when something shocking is done in
+front of them, when the villager walks into somebody, and when somebody walks into the villager. Any of them may be empty. The
 sights `greeted_unanswered`, `bumped_by` and `bumped_into` tell the villager afterwards
 what came of it.
 
@@ -237,12 +239,56 @@ villager who has spoken with the player in the last ten minutes only sees them.
   public. A secret that belongs to one character goes in that character's `core`,
   which the game sends, never in `src/world.js`.
 
+## The villagers' eyes
+
+Whatever somebody does in front of a villager, the game can tell it as a sight
+with the whole of it: who, what, to whom, by what means.
+
+```json
+{ "what": "saw_deed", "who": "thor", "deed": "kill", "whom": "villager_Gorm", "power": "lightning" }
+{ "what": "was_done", "who": "4242", "deed": "piss_on" }
+{ "what": "saw_deed", "who": "odin", "deed": "power", "power": "makefolk" }
+```
+
+- `saw_deed` is for everybody who saw it, `was_done` for the one it was done to.
+  `who` and `whom` are ids: the player's, a villager's, or a god's (`thor`,
+  `wanderer`...). Left out, it is "somebody".
+- `deed` is a key from `DEEDS` in `src/deeds.js`: `kill`, `strike`, `shove`,
+  `insult`, `spit_on`, `piss_on`, `steal`, `set_fire`, `help`, `give`, `save`,
+  `heal`, `raise_dead`, `make_life`, and about fifty more.
+- `power` is the id of a god's power in the game. With the deed `power` it gives
+  the sight its own words ("drove a chariot drawn by two goats across the sky");
+  with `kill` it says by what means. All 223 powers of the game are in
+  `src/powers.js`. `how` (from `HOWS`) says the means of an ordinary deed.
+- **A key the backend has no words for is left out, never refused**, and a power
+  nobody can see (a god who only looks or listens) is not told. So a newer game
+  never makes the villagers fall silent.
+- The thought that follows is about what was seen, and **the backend writes the
+  lasting memory itself** (`saw_deed`, or `done_to_me`, which weighs one more):
+  "I saw it myself: Thor killed Gorm with lightning out of the sky." The same
+  words on the same day are one memory, and at most six things seen are kept for
+  one villager in one day. These memories are the game's own words, so they stay
+  when the player leaves.
+- `scene.eyes: true` says that the game can show the steps `kneel`, `flee` and
+  `attack` (with the id of the one they go at in `with`). An older game gets
+  `watch` and `hide` instead.
+- **A god who stands there** goes in `scene.people` or `scene.sees` by the god's id
+  in place of the player's. The villager sees who it is (the two old men on the
+  road, `wanderer` and `rig`, stay strangers), may go over (`talk_to` with that
+  id) and is told that nobody goes on as if nothing were there.
+- **One a god made** has `made_by` (the god's id) and `made_day` in their core.
+  They know that they were never born and have no past, they are told how many
+  days they have lived, and the others know it too.
+- `reflexTable()` in `src/deeds.js` gives the game how each deed and power strikes
+  those who see it (`horror`, `wonder`, `outrage`, `kindness`, `odd`, and a weight),
+  so that the body can react before the thought has come.
+
 ## How memory works
 
 | Layer | Where | Lasts |
 |---|---|---|
 | Core (job, personality, family, generation, sire...) | `npcs.core` | Forever |
-| Game events (the game saw it happen) | `memories`, source `game` | Forever |
+| Game events (the game saw it happen), and what a villager saw somebody do | `memories`, source `game` | Forever |
 | Chat memories (the NPC's own summary of a talk) | `memories`, source `chat` | Forever (18+ setting), or until the player leaves |
 | Gossip heard from others | `memories`, source `gossip` | Like chat memories. At most 40 for each villager, the weightiest are kept |
 | The last thought | `minds` | Until the next one |
@@ -250,8 +296,9 @@ villager who has spoken with the player in the last ten minutes only sees them.
 | Raw chat | `turns` | Until the conversation ends, or the player leaves. A day at most if the game server crashed |
 
 A chat memory is a filled-in form, never the player's words: who, an event type
-from a fixed list, a mood from a fixed list, importance 1 to 10, and one short
-note.
+from a fixed list, a mood from a fixed list, importance 1 to 10, and a short
+note. In a talk the character has the last eight exchanges before it, and the
+eight memories that weigh most just then.
 
 ## The two 18+ switches
 
