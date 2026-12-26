@@ -163,7 +163,8 @@ export function deedMemory(s, nameOf) {
   return {
     about: s.who || s.whom || 'someone',
     eventType: mine ? 'done_to_me' : 'saw_deed',
-    mood: MOOD_OF[d.kind],
+    // One does not only fear for one's own: a wrong to them angers, and their death is grief.
+    mood: s.dear && d.kind === 'horror' ? 'sad' : MOOD_OF[d.kind],
     // What is done to oneself weighs more than what one only saw.
     importance: Math.min(10, d.weight + (mine || s.dear ? 1 : 0)),
     note: `${said}.`,

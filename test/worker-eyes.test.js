@@ -306,6 +306,7 @@ test('what is done to one of their own is another thing than what is done to som
   await think({}, { acts: true, sights: [{ ...shove, dear: true }] });
   assert.match(prompt(), /shoved Aud[^\n]*\. Aud is one of your own\./);
   assert.match(prompt(), /It was done to one of YOUR OWN, and so it was done to you/);
+  assert.match(prompt(), /act, with the deed shove or threaten, at the one who did it/);
   assert.match(prompt(), /An act carries your words with it/);
   const kept = await db.prepare("SELECT note, importance FROM memories WHERE npc_id = 'villager_Ketil' AND event_type = 'saw_deed'").first();
   assert.match(kept.note, /and that is one of my own/);
@@ -314,5 +315,6 @@ test('what is done to one of their own is another thing than what is done to som
   assert.equal(/one of YOUR OWN|one of your own\./.test(prompt()), false);
   await think({}, { sights: [{ what: 'saw_deed', who: 'thor', deed: 'kill', how: 'lightning', whom: 'villager_Aud', dear: true }] });
   assert.match(prompt(), /You do not run and you do not kneel\. Grief and rage come before fear/);
+  assert.equal((await db.prepare("SELECT mood FROM memories WHERE npc_id = 'villager_Ketil' AND note LIKE '%killed%' ORDER BY id DESC").first())?.mood, 'sad');
   assert.equal((await think({}, { sights: [{ ...shove, dear: 'yes' }] })).status, 400);
 });

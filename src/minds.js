@@ -385,15 +385,19 @@ function deedTemper(sight, god) {
   if (sight.dear && deed.kind === 'horror') {
     return [
       'It was done to one of YOUR OWN. You do not run and you do not kneel. Grief and rage come before fear: you go to the one who lies there, or you ' +
-      `go at the one who did it (attack)${god ? ', a god or not, though it is hopeless' : ''}, or you stand struck dumb and cry their name. ` +
+      `go at the one who did it (attack)${god ? ', a god or not, though it is hopeless' : ''}, or you stand struck dumb. ` +
       'Nothing else is in your head, and you will not forget who did it.',
     ];
   }
   if (sight.dear && deed.kind === 'outrage') {
+    // A shove is answered with a shove, not with fists: blows are for blows and worse.
+    const grave = deed.weight >= 7;
     return [
       'It was done to one of YOUR OWN, and so it was done to you. You do not only scold: you step between, and you pay it back with your hands ' +
-      '(act: shove or threaten the one who did it; the hot-tempered attack), or you go to your own and see to them (act: comfort). ' +
-      'One with no tie to them may stand and mutter. You can not.',
+      (grave
+        ? '(attack the one who did it; the mild threaten or shove them, with act), '
+        : '(act, with the deed shove or threaten, at the one who did it: that is the measure for a thing like this, and blows would be too much), ') +
+      'or you go to your own and see to them (act, with the deed comfort). One with no tie to them may stand and mutter. You can not.',
     ];
   }
   if (sight.dear && deed.kind === 'kindness') {
@@ -407,9 +411,13 @@ function deedTemper(sight, god) {
     ];
   }
   if (deed.kind === 'outrage') {
+    const grave = deed.weight >= 7;
     return [
       'It was a shameful thing to do. If it was done to you, or to one of yours, you are furious and you show it: you shout at the one who did it, ' +
-      'and the hot-tempered or the proud go at them (attack). Others stare, mutter, step between, or turn away in disgust. Nobody shrugs it off.',
+      (grave
+        ? 'and the hot-tempered or the proud go at them (attack). '
+        : 'and the hot-tempered or the proud pay it back in kind (act, with the deed shove, threaten or spit_on; blows would be too much for a thing like this). ') +
+      'Others stare, mutter, step between, or turn away in disgust. Nobody shrugs it off.',
     ];
   }
   if (deed.kind === 'wonder') {
