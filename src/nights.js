@@ -17,6 +17,7 @@ export const NIGHT_LIMITS = {
   kept: 12,               // beliefs one villager holds; the oldest go
   memoriesIn: 20,         // memories of the day that are turned over
   minMemories: 2,         // fewer new memories than this: a quiet day, nothing to settle
+  heavy: 7,               // ...unless one of them weighs this much: a single blow is enough to lie awake over
   beliefChars: 240,
   inAThought: 5,
   inATalk: 5,
@@ -62,7 +63,8 @@ export function nightTool() {
 export function nightDue({ today, night, fresh }) {
   if (night && today <= night.gameDay) return 'no';
   // Only what is older than this morning is turned over; what happened today waits for tonight.
-  return fresh.filter((m) => m.gameDay < today).length >= NIGHT_LIMITS.minMemories ? 'settle' : 'skip';
+  const before = fresh.filter((m) => m.gameDay < today);
+  return before.length >= NIGHT_LIMITS.minMemories || before.some((m) => m.importance >= NIGHT_LIMITS.heavy) ? 'settle' : 'skip';
 }
 
 // The ids a belief may be about: everybody the memories and old beliefs speak of, if they are somebody.

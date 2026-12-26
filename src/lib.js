@@ -442,6 +442,8 @@ export function buildSystem(npc, { rating } = {}) {
     ...(core.family || core.friends || core.grudges ? [
       'Your family, friends and grudges above are your own life, and they come before any news. They colour how you greet people, whom you seek out, ' +
       'whom you defend and whom you will not help. What is done to one of yours is done to you: you grieve, you are glad, or you want it paid back. ' +
+      'To your own you are familiar and loyal, in your own manner, also when you bicker: hard words, threats and talk of the thing are for those ' +
+      'you bear a grudge, never for your own because of what somebody else did to them. ' +
       'You do not recite them to people; they show in what you do and in a word here and there.',
     ] : []),
     ...(role ? ['', role] : []),

@@ -159,6 +159,7 @@ test('the rules of the night', () => {
   assert.equal(nightDue({ today: 3, night: null, fresh: [m(1, 2), m(2, 2)] }), 'settle');
   assert.equal(nightDue({ today: 3, night: null, fresh: [m(1, 3), m(2, 3)] }), 'skip');
   assert.equal(nightDue({ today: 4, night: { gameDay: 3, memoryId: 2 }, fresh: [m(3, 3)] }), 'skip');
+  assert.equal(nightDue({ today: 4, night: { gameDay: 3, memoryId: 2 }, fresh: [{ ...m(3, 3), importance: 8 }] }), 'settle');
   assert.equal(sanitizeNight(null, { allowed: [], playerId: '1' }), null);
   const five = Array.from({ length: 6 }, (_, i) => ({ about: `villager_${i}`, belief: 'A long enough belief.', mood: 'calm' }));
   assert.equal(sanitizeNight({ beliefs: five }, { allowed: five.map((b) => b.about), playerId: '1' }).length, 4);
