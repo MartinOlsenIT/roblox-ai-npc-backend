@@ -161,7 +161,9 @@ export async function handleThink(env, body, path, ctx) {
     gathering.state = 'over';
     gathering = null;
   }
-  if (!gathering) {
+  // Only for a game that holds them (scene.gatherings): another game is told of none and none is called.
+  if (!scene.gatherings) gathering = null;
+  if (!gathering && scene.gatherings) {
     const due = gatheringDue({
       standing, visitor, today: scene.gameDay, past,
       gone: buriedRows.map((r) => ({ npcId: r.npc_id, gameDay: r.game_day })),

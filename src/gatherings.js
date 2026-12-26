@@ -75,7 +75,8 @@ export function gatherLines(g, { who, there, today }) {
     if (g.kind === 'burial') {
       return there ? [
         `You stand with the others to see ${who} off, who is dead and in the ground. People are quiet. One or two say a word about the dead, what they were like, what is owed them; ` +
-        'somebody may call on the gods for them. You say what one like you would say over the dead, or you say nothing and stand there.', '',
+        'somebody may call on the gods for them. You say what one like you would say over the dead, or you say nothing and stand there. ' +
+        'This hour belongs to the dead: whatever else weighs on you waits, and your mood is grief or quiet respect, unless you bore them a grudge.', '',
       ] : [`${who} is in the ground, and people are gathering to see them off.`, ''];
     }
     return there ? [
@@ -100,7 +101,7 @@ export function gatherLines(g, { who, there, today }) {
 export function gatherMemory(g, { who, verdict, stance }) {
   if (g.kind === 'burial') return { mood: 'sad', importance: 6, note: `I stood with the others when ${who} was seen off, dead and in the ground.` };
   if (g.kind === 'feast') return { mood: 'happy', importance: 5, note: `The village held a feast in honour of ${who}, and I was there.` };
-  const mine = stance === 'against' ? 'I spoke against them.' : stance === 'for' ? 'I spoke for them.' : 'I had nothing to say against them myself.';
+  const mine = stance === 'against' ? 'I was among those who held against them.' : stance === 'for' ? 'I was among those who stood up for them.' : 'I had nothing to say against them myself.';
   if (verdict === 'outlawed') return { mood: stance === 'for' ? 'sad' : stance === 'against' ? 'angry' : 'suspicious', importance: 8, note: `I was at the thing where ${who} was outlawed. ${mine}` };
   if (verdict === 'fined') return { mood: 'suspicious', importance: 6, note: `I was at the thing where ${who} was told to make amends. ${mine}` };
   return { mood: 'calm', importance: 5, note: `I was at the thing where ${who} was cleared. ${mine}` };

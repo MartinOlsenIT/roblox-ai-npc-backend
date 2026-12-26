@@ -53,7 +53,7 @@ const me = { sessionId: 's_4242', playerId: '4242' };
 const villager = (name, core) => ({ ...me, npcId: `villager_${name}`, name, kind: 'mortal', core });
 const think = (npcId, scene = {}) => post('/npc/think', {
   ...me, npcId,
-  scene: { place: 'well', places: ['well', 'boathouse', 'home'], people: [], gameDay: 3, hour: 12, near: true, eyes: true, acts: true, ...scene },
+  scene: { place: 'well', places: ['well', 'boathouse', 'home'], people: [], gameDay: 3, hour: 12, near: true, eyes: true, acts: true, gatherings: true, ...scene },
 });
 const prompt = () => calls.at(-1).messages.at(-1).content;
 const remember = (who, about, mood, importance, gameDay = 3) => db.prepare(
@@ -81,6 +81,10 @@ test('a burial: the village is called together, and those who came remember it',
   assert.equal(r.body.gathering.id, id);
   assert.match(prompt(), /You stand with the others to see Gorm off/);
   assert.equal((await think('villager_Aud', { gathering: 'yes' })).status, 400);
+  assert.equal((await think('villager_Aud', { gatherings: 'yes' })).status, 400);
+  // A game that cannot hold gatherings is told of none.
+  assert.equal((await think('villager_Aud', { gatherings: false })).body.gathering, null);
+  assert.doesNotMatch(prompt(), /people are gathering/);
   // The game says who came. Somebody who is not a villager of this world does not count.
   const over = await post('/world/gathering', { ...me, id, gameDay: 3, present: ['villager_Ketil', 'villager_Aud', 'villager_Nobody'] });
   assert.deepEqual(over.body, { ok: true, kind: 'burial', about: 'villager_Gorm', present: 2, verdict: null, against: 0, for: 0 });
@@ -109,7 +113,7 @@ test('the thing: a hated newcomer is judged by those who stand there, each from 
   const over = await post('/world/gathering', { ...me, id: r.body.gathering.id, gameDay: 3, present: ['villager_Ketil', 'villager_Aud', 'villager_Gorm', 'villager_Tove'] });
   assert.deepEqual(over.body, { ok: true, kind: 'thing', about: '4242', present: 4, verdict: 'outlawed', against: 3, for: 0 });
   const mine = await rows("SELECT npc_id, mood, note FROM memories WHERE event_type = 'gathering' ORDER BY npc_id");
-  assert.match(mine.find((m) => m.npc_id === 'villager_Ketil').note, /I was at the thing where the newcomer was outlawed\. I spoke against them\./);
+  assert.match(mine.find((m) => m.npc_id === 'villager_Ketil').note, /I was at the thing where the newcomer was outlawed\. I was among those who held against them\./);
   assert.match(mine.find((m) => m.npc_id === 'villager_Tove').note, /I had nothing to say against them myself\./);
   // Everybody knows the verdict afterwards, and no new thing is called the day after.
   r = await think('villager_Tove', { people: ['4242'], gameDay: 4 });

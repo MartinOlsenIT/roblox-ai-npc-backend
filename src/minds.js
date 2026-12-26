@@ -161,6 +161,7 @@ export function validateThinkRequest(body) {
   if (scene.eyes !== undefined && typeof scene.eyes !== 'boolean') return fail('bad eyes');
   if (scene.acts !== undefined && typeof scene.acts !== 'boolean') return fail('bad acts');
   if (scene.gathering !== undefined && typeof scene.gathering !== 'boolean') return fail('bad gathering');
+  if (scene.gatherings !== undefined && typeof scene.gatherings !== 'boolean') return fail('bad gatherings');
 
   return {
     ok: true,
@@ -182,6 +183,8 @@ export function validateThinkRequest(body) {
         acts: scene.acts === true,
         // This villager stands in the gathering the backend has called (a burial, a feast, the thing).
         gathering: scene.gathering === true,
+        // The game can bring the villagers together. Without this nothing is called: they would talk of a thing that never meets.
+        gatherings: scene.gatherings === true,
       },
     },
   };

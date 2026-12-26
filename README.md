@@ -300,7 +300,8 @@ and `feed` may be done to a god, and nothing else. The answer to `/npc/think` ca
 
 The backend calls a gathering when there is cause (`src/gatherings.js`): a **burial** when the game has
 reported a villager buried, a **feast** in honour of the one the village has taken to its heart, and the
-**thing** over a newcomer the village has come to hate (never over a god). One at a time. The answer to
+**thing** over a newcomer the village has come to hate (never over a god). One at a time, and only for a game
+that sends `scene.gatherings: true` (it can bring the villagers together). The answer to
 `/npc/think` carries it as `gathering: { id, kind, about }`; the game brings the villagers together, sends
 `scene.gathering: true` with the thoughts of those who stand there (they are then told where they are and what
 is fitting), and afterwards posts `/world/gathering` with `{ id, present: [npcId], gameDay }`. For the thing
