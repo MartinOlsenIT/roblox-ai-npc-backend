@@ -6,14 +6,18 @@
 //   /world/history   everything so far, for the game's history tab and story bar
 //   /npc/gone        a villager is dead and buried
 //   /world/gathering the game has held a gathering the backend called, and says who was there
+//   /world/book      the pages the keepers have written
+//   /world/telling   the player's whole saga, told at the end (the only one here that calls Claude)
 //
-// None of these call Claude. The news reaches the villagers through
+// None of the others call Claude. The news reaches the villagers through
 // /npc/think and /npc/message, which read it with worldStatements below.
 
-import { json, badRequest, logSecurity, takeAllowance } from './common.js';
+import { json, badRequest, logSecurity, takeAllowance, askCharacter, monthIsSpent, WHILE_HERE } from './common.js';
 import { madeOf, namer } from './lib.js';
 import { GATHER, validateGatheringRequest, toGathering, stanceOf, verdictOf, gatherMemory, gatherNews } from './gatherings.js';
 import { BOOK, toPage } from './book.js';
+import { TELLING, validateTellingRequest, buildTellingContent, sanitizeTelling, toTelling } from './telling.js';
+import { standingOf, reputeStatements } from './repute.js';
 import { NEWS_LIMITS, validateNewsRequest, validateStoryRequest, validateHistoryRequest, validateGoneRequest } from './news.js';
 
 // The two questions a thought or a talk asks about the world.
@@ -164,6 +168,80 @@ export async function handleBook(env, body, path) {
      WHERE p.session_id = ? AND p.text != '' ORDER BY p.id DESC LIMIT ?`,
   ).bind(sessionId, BOOK.pagesOut).all();
   return json({ pages: rows.results.map(toPage).reverse() });
+}
+
+// ---------------------------------------------------------------------------
+// POST /world/telling   The player has ended the world's story: the skald tells
+// them their whole saga in three parts (telling.js). One call to Claude, larger
+// than the others. Stored: asking again the same game day gives the same
+// telling and costs nothing. Returns { title, by, gameDay, parts, again }.
+// ---------------------------------------------------------------------------
+
+// The one who tells when the world has no skald of its own.
+const A_SKALD = { npc_id: '', name: 'the skald', kind: 'mortal', core: JSON.stringify({ job: 'skald', keeper: 'skald', personality: 'grave, sure of voice, fond of a well-made line' }) };
+
+export async function handleTelling(env, body, path) {
+  const checked = validateTellingRequest(body);
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  const { sessionId, playerId, gameDay, own, past } = checked.value;
+
+  const refused = await ownWorld(env, path, sessionId, playerId);
+  if (refused) return refused;
+
+  const told = await env.DB.prepare("SELECT * FROM sagas WHERE session_id = ? AND title != '' ORDER BY game_day DESC, id DESC LIMIT 1").bind(sessionId).first();
+  const again = () => json({ ...toTelling(told), again: true });
+  if (told && told.game_day >= gameDay) return again();
+  // No money or too many asked for today: the telling they have already, if any.
+  if (await monthIsSpent(env)) return told ? again() : json({ error: 'budget_spent' }, 503);
+  if (!(await takeAllowance(env, `tl:${playerId}`, { daily: TELLING.daily }))) return told ? again() : json({ error: 'rate_limited' }, 429);
+
+  // Begun first, empty, and only one request can begin it: two at once do not both pay.
+  const begun = await env.DB.prepare(
+    `INSERT INTO sagas (session_id, game_day, created_at) SELECT ?, ?, ? ${WHILE_HERE} ON CONFLICT(session_id, game_day) DO NOTHING RETURNING id`,
+  ).bind(sessionId, gameDay, Date.now(), sessionId).all();
+  if (begun.results.length === 0) return json({ error: 'being_told' }, 409);
+  const id = begun.results[0].id;
+
+  const [npcRows, goneRows, eventRows, pageRows, reputeRows, reputeBeliefRows] = (await env.DB.batch([
+    env.DB.prepare('SELECT npc_id, name, kind, core FROM npcs WHERE session_id = ?').bind(sessionId),
+    env.DB.prepare('SELECT npc_id FROM gone WHERE session_id = ?').bind(sessionId),
+    env.DB.prepare('SELECT id, text, game_day FROM happenings WHERE session_id = ? ORDER BY weight DESC, id DESC LIMIT ?').bind(sessionId, TELLING.eventsIn),
+    env.DB.prepare(
+      `SELECT p.id, p.part, p.keeper, p.title, p.text, p.game_day, n.name FROM pages p
+       LEFT JOIN npcs n ON n.session_id = p.session_id AND n.npc_id = p.npc_id
+       WHERE p.session_id = ? AND p.text != '' ORDER BY p.id DESC LIMIT ?`,
+    ).bind(sessionId, TELLING.pagesIn),
+    ...reputeStatements(env, sessionId, playerId, gameDay),
+  ])).map((r) => r.results);
+  const dead = new Set(goneRows.map((r) => r.npc_id));
+  const keeperOfRow = (r) => { try { return JSON.parse(r.core).keeper; } catch { return null; } };
+  const skald = npcRows.filter((r) => !dead.has(r.npc_id) && keeperOfRow(r) === 'skald').at(-1) || A_SKALD;
+  const standing = standingOf(reputeRows, reputeBeliefRows);
+
+  const input = await askCharacter(env, {
+    npc: skald,
+    messages: [{
+      role: 'user',
+      content: buildTellingContent({
+        today: gameDay, own, past, view: standing ? standing.word : '',
+        events: eventRows.sort((a, b) => a.id - b.id).map((r) => ({ text: r.text, gameDay: r.game_day })),
+        pages: pageRows.map(toPage).reverse(),
+      }),
+    }],
+    tool: 'npc_telling',
+    purpose: 'telling',
+    room: TELLING.room,
+  });
+  const telling = sanitizeTelling(input);
+  if (!telling) {
+    // (nothing usable came back: the empty row goes, and the game may ask again)
+    await env.DB.prepare("DELETE FROM sagas WHERE id = ? AND title = ''").bind(id).run();
+    return json({ error: 'ai_unavailable' }, 502);
+  }
+  const by = skald.npc_id ? skald.name : '';
+  await env.DB.prepare('UPDATE sagas SET npc_id = ?, teller = ?, title = ?, origin = ?, days = ?, ending = ? WHERE id = ?')
+    .bind(skald.npc_id, by, telling.title, telling.origin, telling.days, telling.ending, id).run();
+  return json({ ...toTelling({ ...telling, teller: by, game_day: gameDay }), again: false });
 }
 
 // ---------------------------------------------------------------------------

@@ -123,13 +123,14 @@ test('a keeper writes a page from what has happened, once a day, and the game ca
   assert.match(second, /Your own earlier pages: "The Stranger at the Well"/);
   assert.equal((await post('/world/book', me)).body.pages.length, 2);
 
+  const talkPrompt = () => calls.filter((c) => c.tool_choice.name === 'npc_act').at(-1).messages.at(-1).content;
   // Asked in a talk, he knows his newest verse by heart; one who is no keeper is told of no page.
   answer.npc_page = { title: 'The Jarl Rides North', text: 'Ten men rode north,\nthe jarl before them.\nThe hall stands empty,\nthe hearth burns low.' };
   await post('/npc/message', { ...me, npcId: 'villager_Brage', message: 'Do you have a verse?', scene: { place: 'well', targets: ['player'], gameDay: 5 } });
-  assert.match(prompt(), /- The verse I made last, on day 5, called "The Stranger at the Well" \(my own work: I know it by heart/);
-  assert.match(prompt(), / {2}Blood on the well-stones,\n {2}the stranger struck Ketil\./);
+  assert.match(talkPrompt(), /- The verse I made last, on day 5, called "The Stranger at the Well" \(my own work: I know it by heart, and when somebody asks for it I say a line or two of it/);
+  assert.match(talkPrompt(), / {2}Blood on the well-stones,\n {2}the stranger struck Ketil\./);
   await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'Do you have a verse?', scene: { place: 'well', targets: ['player'], gameDay: 5 } });
-  assert.doesNotMatch(prompt(), /I know it by heart/);
+  assert.doesNotMatch(talkPrompt(), /I know it by heart/);
 
   // Another player cannot read this world's book, and the book outlives the session.
   assert.equal((await post('/world/book', { sessionId: 's_4242', playerId: '999' })).status, 403);

@@ -254,3 +254,22 @@ CREATE TABLE IF NOT EXISTS pages (
   UNIQUE (session_id, npc_id, game_day)
 );
 CREATE INDEX IF NOT EXISTS pages_by_world ON pages (session_id, id);
+
+-- The telling at the end (telling.js): the player's whole saga in three parts,
+-- told by the skald when the player ends the world's story. One a game day; a
+-- row with an empty title is a telling begun and not finished, never shown.
+-- Written from the game's own sentences, the world's happenings and the
+-- keepers' pages only, so it is kept when the session ends.
+CREATE TABLE IF NOT EXISTS sagas (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL DEFAULT '', -- the skald who told it, if the world has one
+  teller      TEXT NOT NULL DEFAULT '', -- their name
+  title       TEXT NOT NULL DEFAULT '',
+  origin      TEXT NOT NULL DEFAULT '',
+  days        TEXT NOT NULL DEFAULT '',
+  ending      TEXT NOT NULL DEFAULT '',
+  game_day    INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
+  UNIQUE (session_id, game_day)
+);

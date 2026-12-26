@@ -10,6 +10,7 @@ import {
 import { MIND_LIMITS, npcThinkTool, costMicroUsd } from './minds.js';
 import { nightTool } from './nights.js';
 import { pageTool } from './book.js';
+import { tellingTool } from './telling.js';
 
 const CLAUDE_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = 'claude-haiku-5-5';
@@ -23,7 +24,7 @@ const ROOM_FOR_ANSWER = 1000;
 // Every call sends the same five tools and forces the one it wants. Claude
 // keeps the tools and the world book together in its short-lived copy, so a
 // different list for each kind of call would mean paying full price three times.
-const TOOLS = [npcActTool(), memoryTool(), npcThinkTool(), nightTool(), pageTool()];
+const TOOLS = [npcActTool(), memoryTool(), npcThinkTool(), nightTool(), pageTool(), tellingTool()];
 
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -172,10 +173,11 @@ export async function takeAllowance(env, key, { daily, cooldownMs = 0 }) {
 // Asks Claude to answer as one character with one of the tools. Returns what it
 // filled in, or null if anything went wrong. "purpose" is talk, memory or think,
 // and only decides where the cost is written down.
-export async function askCharacter(env, { npc, messages, tool, purpose }) {
+// room: tokens for the answer, where it must be longer than a spoken line or a thought (the telling).
+export async function askCharacter(env, { npc, messages, tool, purpose, room = ROOM_FOR_ANSWER }) {
   const response = await callClaude(env, {
     model: env.CLAUDE_MODEL || DEFAULT_MODEL,
-    max_tokens: ROOM_FOR_ANSWER,
+    max_tokens: room,
     system: buildSystem({ name: npc.name, kind: npc.kind, core: JSON.parse(npc.core) }, { rating: env.CONTENT_RATING }),
     messages,
     tools: TOOLS,

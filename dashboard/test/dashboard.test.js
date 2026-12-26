@@ -93,6 +93,9 @@ before(async () => {
       .bind(`Blood on the well-stones,\nthe stranger struck. ${EVIL}`, now),
     db.prepare("INSERT INTO pages (session_id, npc_id, keeper, part, title, text, game_day, created_at) VALUES ('s_1234567890', 'villager_Lucia', 'seer', 'future', '', '', 4, ?)").bind(now),
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'book', 23, 700),
+    db.prepare("INSERT INTO sagas (session_id, npc_id, teller, title, origin, days, ending, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 'Aud', 'The Saga of the Shut Door', ?, 'You kept the door shut.', 'A red moon is foretold.', 6, ?)")
+      .bind(`You came over the fell. ${EVIL}`, now),
+    db.prepare("INSERT INTO sagas (session_id, game_day, created_at) VALUES ('s_1234567890', 7, ?)").bind(now),
   ]);
 });
 
@@ -255,11 +258,16 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(body, /Verdsboka: det forteljarane har skrive \(1\)/);
   assert.match(body, /Aud <span class="dim">\(skald\)<\/span>/);
   assert.match(body, /Blood on the well-stones,\nthe stranger struck\. &lt;script&gt;/);
+  // The telling at the end: the finished one, not one that was only begun.
+  assert.match(body, /Soga til slutt: heile soga fortald til spelaren \(1\)/);
+  assert.match(body, /The Saga of the Shut Door <span class="dim">\(dag 6, fortald av Aud\)<\/span>/);
+  assert.match(body, /You came over the fell\. &lt;script&gt;/);
   assert.ok(!body.includes('<script>alert'));
   const overview = await (await get('/', { cookie: await cookie() })).text();
   assert.match(overview, /Natt \(det dei kjem til å tru\)/);
   assert.match(overview, /<td>31<\/td>/);
   assert.match(overview, /<th>Verdsboka<\/th>/);
+  assert.match(overview, /<th>Soga til slutt<\/th>/);
   assert.match(overview, /<td>23<\/td>/);
 });
 

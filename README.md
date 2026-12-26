@@ -312,6 +312,21 @@ oldest first; `part` is `present` or `future`, and a verse has line breaks in `t
 shows it through Roblox's text filter, like a spoken line. The past of the world's story is the game's own
 fixed text and is not kept here.
 
+### The telling at the end
+
+When the player ends the world's story, the game asks once for the whole saga (`src/telling.js`):
+`POST /world/telling` with `{ sessionId, playerId, gameDay, own, past }`. `own` is the player's own stories in
+order, `[{ title, kind, state, chapters: [{ title, told, day }] }]`, where `told` is the game's own fixed
+sentence for a chapter that lies behind; `past` is the titles of the old lore the player has opened. A sentence
+longer than 300 characters is cut, and beyond 120 chapters the oldest errands go first. The backend adds the
+world's happenings and the keepers' pages, and one larger call (tool `npc_telling`, purpose `telling` in
+`spend`) has the world's skald tell it to the player as "you" in three parts. The answer is
+`{ title, by, gameDay, again, parts: [{ part: 'past' | 'present' | 'future', title, text }] }`. It is stored in
+`sagas`: asking again the same game day gives the same telling and costs nothing, a later day tells it anew,
+and a player gets at most three new tellings in a real day. With no money left or no answer from Claude the
+game gets an error and tells the saga from its own sentences. Like the pages it holds nothing a player typed,
+and it is kept when a session ends.
+
 ## When the village comes together
 
 The backend calls a gathering when there is cause (`src/gatherings.js`): a **burial** when the game has
