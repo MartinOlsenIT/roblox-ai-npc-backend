@@ -283,6 +283,8 @@ with the whole of it: who, what, to whom, by what means.
   those who see it (`horror`, `wonder`, `outrage`, `kindness`, `odd`, and a weight),
   so that the body can react before the thought has come.
 
+A game that sends `scene.acts: true` may also get the step `act`: a villager does a deed from a short list (`ACTS` in `src/minds.js`: insult, mock, shove, threaten, spit_on, throw_at, help, give, feed, comfort, embrace, kiss) to a villager or the newcomer close by, with the deed's key in `deed`. The game shows it and tells it back through the same sights as any other deed, so everybody who saw it thinks about it and remembers.
+
 ## How memory works
 
 | Layer | Where | Lasts |

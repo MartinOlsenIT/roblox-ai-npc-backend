@@ -19,9 +19,12 @@ import { deedOf, deedLine, deedShakes } from './deeds.js';
 // Fixed lists. The AI and the game can only pick from these.
 // ---------------------------------------------------------------------------
 
-export const STEPS = ['stroll', 'work', 'rest', 'talk_to', 'watch', 'go_home', 'hide', 'kneel', 'flee', 'attack'];
+export const STEPS = ['stroll', 'work', 'rest', 'talk_to', 'watch', 'go_home', 'hide', 'kneel', 'flee', 'attack', 'act'];
 // What a game from before the villagers had eyes does instead of the three last ones.
 const OLD_STEP = { kneel: 'watch', flee: 'hide', attack: 'watch' };
+// What one villager can do to another of their own accord (step "act"), for a game that says it can show it
+// (scene.acts). Keys of DEEDS: everybody who sees it is told through the same door as any other deed.
+export const ACTS = ['insult', 'mock', 'shove', 'threaten', 'spit_on', 'throw_at', 'help', 'give', 'feed', 'comfort', 'embrace', 'kiss'];
 
 export const PRAYER_KINDS = [
   'thanks', 'protection', 'healing', 'weather', 'food', 'love', 'courage', 'revenge', 'grief', 'a_sign',
@@ -151,6 +154,7 @@ export function validateThinkRequest(body) {
     if (deedOf(sight)) seen.push(sight);
   }
   if (scene.eyes !== undefined && typeof scene.eyes !== 'boolean') return fail('bad eyes');
+  if (scene.acts !== undefined && typeof scene.acts !== 'boolean') return fail('bad acts');
 
   return {
     ok: true,
@@ -168,6 +172,8 @@ export function validateThinkRequest(body) {
         sights: seen,
         // A game whose villagers can kneel, run and strike, and cry out at once.
         eyes: scene.eyes === true,
+        // A game whose villagers can do things to each other (step "act").
+        acts: scene.acts === true,
       },
     },
   };
@@ -281,6 +287,13 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
         : []),
       ...deedTemper(scene.sights.filter(isDeed).at(-1), god),
     ] : []),
+    // What they may do to each other of their own accord. Rare, and never without a reason of their own.
+    ...(scene.acts && inSight.length ? [
+      'You can also DO something to one who is close by (act, with a deed): insult, mock, shove, threaten, spit_on, throw_at; or help, give, feed, ' +
+      'comfort, embrace, kiss. Only when what you remember, what you feel for them, or what just happened gives YOU a real reason: a grudge, a debt, ' +
+      'love, grief, drink, a wrong done to you or yours. Most moments nobody does anything of the kind, and a kind deed is far more common than a ' +
+      'shameful one. Everybody who sees it will remember it, and the one it is done to most of all.',
+    ] : []),
     // A god among them, in plain sight.
     ...(god ? [
       `${god} is here among you, in plain sight. Nobody goes on as if nothing were there when a god walks in the village. What you do is for ` +
@@ -331,15 +344,17 @@ export function npcThinkTool() {
                 type: 'string',
                 enum: STEPS,
                 description: 'watch: stand and look. talk_to: go over and speak. kneel: go down on your knees where you stand. ' +
-                  'flee: run from what frightens you. attack: go at somebody with fists or whatever is at hand, only when rage or duty is stronger than your fear; most people never do.',
+                  'flee: run from what frightens you. attack: go at somebody with fists or whatever is at hand, only when rage or duty is stronger than your fear; most people never do. ' +
+                  'act: do the deed you name in "deed" to the one you name in "with", only when you are told you can.',
               },
               at: text('One of the places you can go to, or "here".'),
-              with: text('For talk_to: the id of one person close enough to talk to. For attack: the id of the one you go at. Otherwise "nobody".'),
+              with: text('For talk_to: the id of one person close enough to talk to. For attack: the id of the one you go at. For act: the id of the one close by you do it to. Otherwise "nobody".'),
               say: text('Words you speak aloud, one short sentence under 140 characters, or "" for silence.'),
               reply: text('For talk_to with a villager: what they answer, in their own manner, under 140 characters. Otherwise "".'),
               about: text('For talk_to: the id of the person your words are about, or "nobody".'),
+              deed: { type: 'string', enum: ['none', ...ACTS], description: 'For act: what you do to them. Otherwise "none".' },
             },
-            required: ['do', 'at', 'with', 'say', 'reply', 'about'],
+            required: ['do', 'at', 'with', 'say', 'reply', 'about', 'deed'],
             additionalProperties: false,
           },
         },
@@ -424,6 +439,15 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
       const there = scene.people.includes(partner) || (scene.sees || []).includes(partner);
       if (there && (listeners.includes(partner) || known.includes(partner) || partner === playerId || isGuest(partner))) {
         steps.push({ do: 'attack', at: null, with: partner, say, reply: '', about: null });
+        continue;
+      }
+      act = 'watch';
+    }
+    if (act === 'act') {
+      // A deed needs one who is close by (a villager, or the newcomer; never a god, never oneself) and a deed from the list.
+      const close = scene.acts && scene.people.includes(partner) && (listeners.includes(partner) || partner === playerId);
+      if (close && ACTS.includes(raw.deed)) {
+        steps.push({ do: 'act', at: null, with: partner, say, reply: '', about: null, deed: raw.deed });
         continue;
       }
       act = 'watch';

@@ -265,3 +265,21 @@ test('a talk with a god is remembered as a talk with the god', async () => {
   await post('/npc/end-conversation', { ...me, npcId: 'villager_Ketil', gameDay: 3 });
   assert.match(prompt(), /Write what they claimed as a claim, never as a fact\./);
 });
+
+test('a villager can do a deed to one close by, in a game that can show it, and to nobody else', async () => {
+  const ACT = { ...STEP, do: 'act', at: 'here', with: 'villager_Aud', say: 'Take it, you have earned it.', deed: 'give' };
+  answer = thinks({ steps: [ACT, { ...ACT, with: 'thor', deed: 'shove' }, { ...ACT, with: 'villager_Gorm', deed: 'insult' }, { ...ACT, deed: 'kill' }] });
+  const r = await think({}, { acts: true, people: ['villager_Aud', 'thor'] });
+  assert.match(prompt(), /You can also DO something to one who is close by \(act, with a deed\)/);
+  // Not at a god, not at one who is not there, and no deed that is not on the list: they stand and look, once.
+  assert.deepEqual(r.body.steps, [
+    { do: 'act', at: null, with: 'villager_Aud', say: 'Take it, you have earned it.', reply: '', about: null, deed: 'give' },
+    { do: 'watch', at: null, with: null, say: 'Take it, you have earned it.', reply: '', about: null },
+  ]);
+  // A game that has not said it can show it never gets the step, and is not told about it.
+  answer = thinks({ steps: [ACT] });
+  const old = await think();
+  assert.equal(/You can also DO something/.test(prompt()), false);
+  assert.deepEqual(old.body.steps.map((s) => s.do), ['watch']);
+  assert.equal((await think({}, { acts: 'yes' })).status, 400);
+});
