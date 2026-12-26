@@ -16,7 +16,7 @@ import { json, badRequest, logSecurity, takeAllowance, askCharacter, monthIsSpen
 import { madeOf, namer } from './lib.js';
 import { GATHER, validateGatheringRequest, toGathering, stanceOf, verdictOf, gatherMemory, gatherNews } from './gatherings.js';
 import { BOOK, toPage } from './book.js';
-import { TELLING, validateTellingRequest, buildTellingContent, sanitizeTelling, toTelling } from './telling.js';
+import { TELLING, validateTellingRequest, buildTellingContent, sanitizeTelling, tellingShape, toTelling } from './telling.js';
 import { standingOf, reputeStatements } from './repute.js';
 import { NEWS_LIMITS, validateNewsRequest, validateStoryRequest, validateHistoryRequest, validateGoneRequest } from './news.js';
 
@@ -193,7 +193,9 @@ export async function handleTelling(env, body, path) {
   if (told && told.game_day >= gameDay) return again();
   // No money or too many asked for today: the telling they have already, if any.
   if (await monthIsSpent(env)) return told ? again() : json({ error: 'budget_spent' }, 503);
-  if (!(await takeAllowance(env, `tl:${playerId}`, { daily: TELLING.daily }))) return told ? again() : json({ error: 'rate_limited' }, 429);
+  // (three new tellings in a real day; a try that failed is not one of them, so nobody is shut out at the very end by a bad answer)
+  const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM sagas WHERE session_id = ? AND title != '' AND created_at > ?").bind(sessionId, Date.now() - 86_400_000).first();
+  if (today.n >= TELLING.daily || !(await takeAllowance(env, `tl:${playerId}`, { daily: TELLING.tries }))) return told ? again() : json({ error: 'rate_limited' }, 429);
 
   // Begun first, empty, and only one request can begin it: two at once do not both pay.
   const begun = await env.DB.prepare(
@@ -218,21 +220,18 @@ export async function handleTelling(env, body, path) {
   const skald = npcRows.filter((r) => !dead.has(r.npc_id) && keeperOfRow(r) === 'skald').at(-1) || A_SKALD;
   const standing = standingOf(reputeRows, reputeBeliefRows);
 
-  const input = await askCharacter(env, {
-    npc: skald,
-    messages: [{
-      role: 'user',
-      content: buildTellingContent({
-        today: gameDay, own, past, view: standing ? standing.word : '',
-        events: eventRows.sort((a, b) => a.id - b.id).map((r) => ({ text: r.text, gameDay: r.game_day })),
-        pages: pageRows.map(toPage).reverse(),
-      }),
-    }],
-    tool: 'npc_telling',
-    purpose: 'telling',
-    room: TELLING.room,
+  const content = buildTellingContent({
+    today: gameDay, own, past, view: standing ? standing.word : '',
+    events: eventRows.sort((a, b) => a.id - b.id).map((r) => ({ text: r.text, gameDay: r.game_day })),
+    pages: pageRows.map(toPage).reverse(),
   });
-  const telling = sanitizeTelling(input);
+  // Asked once more when what came back cannot be used: this is the end of a long game, and it should not fail on one bad answer.
+  let telling = null;
+  for (let attempt = 1; attempt <= 2 && !telling; attempt++) {
+    const input = await askCharacter(env, { npc: skald, messages: [{ role: 'user', content }], tool: 'npc_telling', purpose: 'telling', room: TELLING.room });
+    telling = sanitizeTelling(input);
+    if (!telling) console.error('telling refused', `attempt=${attempt}`, tellingShape(input));
+  }
   if (!telling) {
     // (nothing usable came back: the empty row goes, and the game may ask again)
     await env.DB.prepare("DELETE FROM sagas WHERE id = ? AND title = ''").bind(id).run();

@@ -124,23 +124,31 @@ test('the skald tells the whole saga once, from the game\'s sentences, the happe
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM sagas').first()).n, 2);
 });
 
-test('a world without a skald is told by a nameless one; a bad telling is not kept; four in a day is one too many', async () => {
+test('a world without a skald is told by a nameless one; a bad answer is asked for once more and never kept; three new a day', async () => {
   const first = await ask({ own: [], past: [] });
   assert.equal(first.status, 200);
   assert.equal(first.body.by, '');
   assert.match(tellings()[0].messages.at(-1).content, /nothing is written of their own deeds/);
 
-  answer.npc_telling = { title: 'x', origin: 'no', days: 'no', ending: 'no' };
-  assert.equal((await ask({ gameDay: 7 })).status, 502);
-  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM sagas').first()).n, 1);
-  // (the game may ask again, and gets it)
-  answer.npc_telling = SAGA;
-  assert.equal((await ask({ gameDay: 7 })).body.again, false);
-  // The fourth asked for in a real day is not written: they get the newest they have.
-  const fourth = await ask({ gameDay: 8 });
-  assert.equal(fourth.body.again, true);
-  assert.equal(fourth.body.gameDay, 7);
+  // One bad answer: the backend asks once more by itself, and the game gets its telling.
+  const good = answer.npc_telling;
+  let bad = 1;
+  Object.defineProperty(answer, 'npc_telling', { configurable: true, get: () => (bad-- > 0 ? { title: 'x', origin: 'no', days: 'no', ending: 'no' } : good) });
+  const second = await ask({ gameDay: 7 });
+  assert.equal(second.status, 200);
+  assert.equal(second.body.again, false);
   assert.equal(tellings().length, 3);
+  // Two bad answers: nothing is kept, and the try does not count as one of the day's tellings.
+  bad = 2;
+  assert.equal((await ask({ gameDay: 8 })).status, 502);
+  assert.equal(tellings().length, 5);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM sagas').first()).n, 2);
+  assert.equal((await ask({ gameDay: 8 })).body.again, false);
+  // The fourth new one in a real day is not written: they get the newest they have.
+  const fourth = await ask({ gameDay: 9 });
+  assert.equal(fourth.body.again, true);
+  assert.equal(fourth.body.gameDay, 8);
+  assert.equal(tellings().length, 6);
 });
 
 test('the rules of the telling', () => {
