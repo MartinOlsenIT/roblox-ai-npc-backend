@@ -285,6 +285,17 @@ with the whole of it: who, what, to whom, by what means.
 
 A game that sends `scene.acts: true` may also get the step `act`: a villager does a deed from a short list (`ACTS` in `src/minds.js`: insult, mock, shove, threaten, spit_on, throw_at, help, give, feed, comfort, embrace, kiss) to a villager or the newcomer close by, with the deed's key in `deed`. The game shows it and tells it back through the same sights as any other deed, so everybody who saw it thinks about it and remembers.
 
+## What the village makes of you
+
+Every villager keeps memories of what they saw the newcomer (or a god who walks among them) do, and how it
+left them feeling. Added up over the village, with the beliefs settled at night, that is a standing: liked,
+loved, feared, dreaded, held in awe, spoken ill of, or hated (`src/repute.js`). Nothing new is stored, and what
+was done more than ten game days ago is no longer counted. Every villager is told how the talk goes, also one
+who saw nothing, and is told that their own eyes and beliefs weigh more. When the hated one stands alone among
+several villagers, people dare what they would not dare alone. A feared god is brought gifts: the deeds `give`
+and `feed` may be done to a god, and nothing else. The answer to `/npc/think` carries the word as `standing`
+(or null), for the game to show.
+
 ## How memory works
 
 | Layer | Where | Lasts |
