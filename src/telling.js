@@ -13,7 +13,7 @@ import { noTags, isPlainObject, cleanText, validateId, isInt } from './lib.js';
 
 export const TELLING = {
   stories: 16,         // stories of the player's own, at most
-  chapters: 120,       // chapters in all; beyond that the oldest errands go first
+  chapters: 120,       // chapters in all; beyond that the oldest of the side stories go first
   sentence: 300,       // a told sentence is cut here, never refused
   title: 80,
   past: 16,            // titles of old lore the player has opened
@@ -55,12 +55,12 @@ export function validateTellingRequest(body) {
     }
     own.push({ title: cleanText(s.title, TELLING.title), kind: word(s.kind), state: word(s.state), chapters });
   }
-  // Too many chapters: the oldest errands go first, then the oldest of the rest.
+  // Too many chapters: the oldest of the side stories go first (the game's kinds are intro, main and side), then the oldest of the rest.
   let over = own.reduce((n, s) => n + s.chapters.length, 0) - TELLING.chapters;
   for (const errands of [true, false]) {
     for (const s of own) {
       if (over <= 0) break;
-      if (errands && s.kind !== 'errand') continue;
+      if (errands && s.kind !== 'side' && s.kind !== 'errand') continue;
       const cut = Math.min(over, s.chapters.length);
       s.chapters.splice(0, cut);
       over -= cut;

@@ -318,7 +318,7 @@ When the player ends the world's story, the game asks once for the whole saga (`
 `POST /world/telling` with `{ sessionId, playerId, gameDay, own, past }`. `own` is the player's own stories in
 order, `[{ title, kind, state, chapters: [{ title, told, day }] }]`, where `told` is the game's own fixed
 sentence for a chapter that lies behind; `past` is the titles of the old lore the player has opened. A sentence
-longer than 300 characters is cut, and beyond 120 chapters the oldest errands go first. The backend adds the
+longer than 300 characters is cut, and beyond 120 chapters the oldest chapters of stories of kind `side` go first. The backend adds the
 world's happenings and the keepers' pages, and one larger call (tool `npc_telling`, purpose `telling` in
 `spend`) has the world's skald tell it to the player as "you" in three parts. The answer is
 `{ title, by, gameDay, again, parts: [{ part: 'past' | 'present' | 'future', title, text }] }`. It is stored in

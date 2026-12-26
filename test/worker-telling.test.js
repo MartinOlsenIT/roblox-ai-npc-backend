@@ -161,7 +161,7 @@ test('the rules of the telling', () => {
   assert.equal(long.value.own[0].chapters[0].told.length, TELLING.sentence);
   const chapters = (n, tag) => Array.from({ length: n }, (_, i) => ({ told: `${tag} ${i}`, day: i }));
   const many = validateTellingRequest({ ...me, gameDay: 1, own: [
-    { title: 'Errand', kind: 'errand', state: 'done', chapters: chapters(30, 'e') },
+    { title: 'Errand', kind: 'side', state: 'done', chapters: chapters(30, 'e') },
     { title: 'Main', kind: 'main', state: 'open', chapters: chapters(110, 'm') },
   ] }).value.own;
   assert.equal(many[0].chapters.length, 10);
