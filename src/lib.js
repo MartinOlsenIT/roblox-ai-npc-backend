@@ -492,7 +492,8 @@ export function namer({ playerId, names = {} }) {
   };
 }
 
-export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '', world = [], made = null }) {
+// beliefs: lines already written (nights.js), the villager's own settled view of people.
+export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '', world = [], made = null, beliefs = [] }) {
   const nameOf = namer({ playerId, names });
   const when = scene.hour === undefined ? '' : `, ${timeOfDay(scene.hour)}`;
   const weather = scene.weather === undefined ? '' : ` The weather: ${scene.weather}.`;
@@ -508,6 +509,7 @@ export function buildUserContent({ message, scene, memories, playerId, npcId = '
     '<memories>',
     // Notes are stripped of angle brackets again here, even though they were
     // cleaned when stored: a note can never close the block it sits in.
+    ...beliefs,
     ...(memories.length ? memories.map((m) => memoryLine(m, nameOf)) : ['- (nothing yet)']),
     ...toldLines(told, nameOf),
     ...(mind ? [`- just before this I felt ${mind.mood} and thought: ${noTags(mind.thought)}`] : []),

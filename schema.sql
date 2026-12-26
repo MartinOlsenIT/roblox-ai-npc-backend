@@ -192,3 +192,28 @@ CREATE TABLE IF NOT EXISTS gone (
   created_at  INTEGER NOT NULL,
   PRIMARY KEY (session_id, npc_id)
 );
+
+-- What a villager has come to hold true about somebody (or "self", or "village")
+-- after sleeping on it. One for each, the newest replaces the old. Written by an
+-- AI from the villager's own memories, so it goes when the chat memories go.
+CREATE TABLE IF NOT EXISTS beliefs (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  about       TEXT NOT NULL,
+  belief      TEXT NOT NULL,
+  mood        TEXT,
+  game_day    INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, npc_id, about)
+);
+
+-- The last night each villager slept on: the game day of the morning after, and
+-- the newest memory that was turned over then.
+CREATE TABLE IF NOT EXISTS nights (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  game_day    INTEGER NOT NULL,
+  memory_id   INTEGER NOT NULL DEFAULT 0,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, npc_id)
+);

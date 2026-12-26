@@ -293,9 +293,19 @@ A game that sends `scene.acts: true` may also get the step `act`: a villager doe
 | Game events (the game saw it happen), and what a villager saw somebody do | `memories`, source `game` | Forever |
 | Chat memories (the NPC's own summary of a talk) | `memories`, source `chat` | Forever (18+ setting), or until the player leaves |
 | Gossip heard from others | `memories`, source `gossip` | Like chat memories. At most 40 for each villager, the weightiest are kept |
+| What a villager has come to hold true about somebody | `beliefs` | Like chat memories. At most 12 for each villager, one for each person; a new one replaces the old |
 | The last thought | `minds` | Until the next one |
 | Prayers and trust in the gods | `prayers`, `faith` | Prayers like chat memories, trust forever |
 | Raw chat | `turns` | Until the conversation ends, or the player leaves. A day at most if the game server crashed |
+
+**Sleeping on it.** A memory is one thing that happened; a belief is what the villager has made of many
+("Aud stood by me when it counted; I owe her"). At a villager's first thought of a new game day the backend
+makes one extra call for them, after the answer has gone out: the memories since the last night are turned over,
+and at most four beliefs are settled, each about one person, about themselves or about the village
+(`src/nights.js`). The beliefs about those who are present, and the newest ones, go with every thought and
+every talk, so a villager still knows where they stand with somebody long after the single memories have
+faded. A day with fewer than two new memories settles nothing and costs nothing. The game sends nothing new
+for this.
 
 A chat memory is a filled-in form, never the player's words: who, an event type
 from a fixed list, a mood from a fixed list, importance 1 to 10, and a short

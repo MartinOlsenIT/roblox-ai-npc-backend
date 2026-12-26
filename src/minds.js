@@ -8,6 +8,7 @@
 // The game walks the steps, then asks for the next thought. If the answer never
 // comes, the game falls back on its own simple routine.
 
+import { beliefLines } from './nights.js';
 import {
   MOODS, WEATHERS, cleanText, validateId, isInt, isPlainObject, noTags, namer, memoryLine, toldLines, timeOfDay,
   isGuest, isGod, presenceOf, madeLines,
@@ -224,7 +225,7 @@ export function mayPray({ lastPrayerDay, gameDay, sights, shaken = false }) {
 // people: [{ id, name, job, temper }] for villagers close by. names: every villager
 // in this world, also the absent and the dead, because most talk is about them.
 // The player shows up only as "the newcomer", never as an id.
-export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [], made = null }) {
+export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [], made = null, beliefs = [] }) {
   const nameOf = namer({ playerId, names: { ...names, ...Object.fromEntries(people.map((p) => [p.id, p.name])) } });
   const idFor = (id) => (id === playerId ? NEWCOMER : id);
   const inSight = scene.people.map((id) => {
@@ -262,6 +263,7 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
     ...world,
     'What you remember:',
     '<memories>',
+    ...beliefLines(beliefs, nameOf),
     ...(memories.length ? memories.map((m) => memoryLine(m, nameOf)) : ['- (nothing yet)']),
     ...toldLines(told, nameOf),
     ...(mind ? [`- a little while ago I felt ${mind.mood} and thought: ${noTags(mind.thought)}`] : []),

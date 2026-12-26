@@ -38,6 +38,7 @@ import {
   reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, WHILE_HERE,
 } from './common.js';
 import { MIND_LIMITS } from './minds.js';
+import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer } from './mind-routes.js';
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople,
@@ -56,9 +57,9 @@ const CHAT_KEPT_AT_MOST_MS = 24 * 3600 * 1000;
 const SILENT = { say: '', action: 'none', target: null };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
-      return await route(request, env);
+      return await route(request, env, ctx);
     } catch (error) {
       // Never send internal details to the caller.
       console.error('unhandled', error && error.stack ? error.stack : error);
@@ -89,7 +90,7 @@ const GAME_ROUTES = {
   '/npc/gone': handleGone,
 };
 
-async function route(request, env) {
+async function route(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
 
@@ -123,7 +124,7 @@ async function route(request, env) {
     return json({ error: 'bad_request', detail: 'not JSON' }, 400);
   }
 
-  return handler(env, body, path);
+  return handler(env, body, path, ctx);
 }
 
 // ---------------------------------------------------------------------------
@@ -198,7 +199,8 @@ async function handleMessage(env, body, path) {
     await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).run();
   }
 
-  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows, goneRows] = await Promise.all([
+  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows, goneRows, beliefRows] = await Promise.all([
+    // (the list below ends with what this one has come to hold true)
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT ?`,
@@ -216,6 +218,7 @@ async function handleMessage(env, body, path) {
     ...worldStatements(env, sessionId).map((q) => q.all()),
     placesStatement(env, sessionId).all(),
     goneStatement(env, sessionId).all(),
+    env.DB.prepare('SELECT about, belief, mood, game_day FROM beliefs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).all(),
   ]);
 
   const memories = pickMemories(memoryRows.results.map(toMemory), {
@@ -233,6 +236,10 @@ async function handleMessage(env, body, path) {
         message, scene, memories, playerId, npcId, speaker, mind,
         made: madeOf(JSON.parse(npc.core)),
         names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])),
+        beliefs: beliefLines(
+          pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),
+          namer({ playerId, names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])) }),
+        ),
         told: toldRows.results.reverse(),
         said: opening,
         world: [
@@ -406,6 +413,9 @@ async function handleSessionEnd(env, body, path) {
     statements.push(
       env.DB.prepare("DELETE FROM memories WHERE session_id = ? AND source IN ('chat', 'gossip')").bind(sessionId),
       env.DB.prepare('DELETE FROM minds WHERE session_id = ?').bind(sessionId),
+      // (beliefs are boiled down from those memories: they go the same way)
+      env.DB.prepare('DELETE FROM beliefs WHERE session_id = ?').bind(sessionId),
+      env.DB.prepare('DELETE FROM nights WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM tellings WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM prayers WHERE session_id = ?').bind(sessionId),
     );

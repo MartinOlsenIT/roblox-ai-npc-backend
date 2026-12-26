@@ -20,6 +20,7 @@ import {
   answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord, guestIn,
 } from './minds.js';
 import { deedMemory } from './deeds.js';
+import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
 import { GODS } from './world.js';
 import { worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, goneStatement } from './world-routes.js';
 import { worldLines, shakenByNews, villageLines, PLACES_KEPT } from './news.js';
@@ -61,7 +62,7 @@ const sessionOver = () => json({ error: 'session_over' }, 409);
 // POST /npc/think
 // ---------------------------------------------------------------------------
 
-export async function handleThink(env, body, path) {
+export async function handleThink(env, body, path, ctx) {
   const checked = validateThinkRequest(body);
   if (!checked.ok) return badRequest(env, path, checked.error, body);
   const { sessionId, playerId, npcId } = checked.value;
@@ -98,7 +99,7 @@ export async function handleThink(env, body, path) {
   // The one from outside who is here: the newcomer, or a god or an old man from the road in their place.
   const visitor = guestIn(scene) || playerId;
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -124,6 +125,8 @@ export async function handleThink(env, body, path) {
     ...worldStatements(env, sessionId),
     placesStatement(env, sessionId),
     goneStatement(env, sessionId),
+    env.DB.prepare('SELECT about, belief, mood, game_day FROM beliefs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
+    env.DB.prepare('SELECT game_day, memory_id FROM nights WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
   ])).map((r) => r.results);
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
@@ -157,6 +160,7 @@ export async function handleThink(env, body, path) {
         names,
         memories: pickMemories(allMemories, { aboutId: visitor, today: scene.gameDay, limit: MEMORIES_IN_A_THOUGHT, nearIds: [...scene.people, ...(scene.sees || [])] }),
         made: madeOf(JSON.parse(npc.core)),
+        beliefs: pickBeliefs(beliefRows.map(toBelief), { nearIds: [...scene.people, ...(scene.sees || []), visitor], limit: NIGHT_LIMITS.inAThought }),
         told: toldRows.reverse(),
         mind: mind[0] || null,
         faith: Object.fromEntries(faithRows.map((r) => [r.god, r.level])),
@@ -247,6 +251,17 @@ export async function handleThink(env, body, path) {
   const ids = done.slice(3, firstExtra).map((r) => r[0].id);
   spoken.forEach((step, i) => { step.tellId = ids[i]; });
 
+  // The first thought of a new day: the night's work, after the answer has gone out. Not when money is short.
+  if (budget.pace === 1) {
+    const night = sleepOn(env, {
+      npc, sessionId, npcId, playerId, today: scene.gameDay, memories: allMemories, beliefs: beliefRows.map(toBelief),
+      night: nightRows[0] ? { gameDay: nightRows[0].game_day, memoryId: nightRows[0].memory_id } : null,
+      names, known: npcRows.map((r) => r.npc_id),
+    }).catch((error) => console.error('night failed', error && error.message));
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(night);
+    else await night;
+  }
+
   return json({
     mood: thought.mood,
     thought: thought.thought,
@@ -258,6 +273,46 @@ export async function handleThink(env, body, path) {
     ifBumped: thought.ifBumped,
     nextThinkIn: nextThinkIn(scene.near, pace),
   });
+}
+
+// Once a game day a villager turns the day over and settles what they now hold true about the people in it (nights.js).
+async function sleepOn(env, { npc, sessionId, npcId, playerId, today, memories, beliefs, night, names, known }) {
+  const fresh = memories.filter((m) => m.id > (night ? night.memoryId : 0));
+  const due = nightDue({ today, night, fresh });
+  if (due === 'no') return;
+  const turned = fresh.filter((m) => m.gameDay < today).sort((a, b) => b.importance - a.importance || b.id - a.id).slice(0, NIGHT_LIMITS.memoriesIn);
+  const mark = due === 'settle' ? Math.max(...turned.map((m) => m.id)) : (night ? night.memoryId : 0);
+  // The mark first, and only one thought can move it: two thoughts in the same morning do not both pay for the night.
+  const claimed = await env.DB.prepare(
+    `INSERT INTO nights (session_id, npc_id, game_day, memory_id, updated_at) SELECT ?, ?, ?, ?, ? ${WHILE_HERE}
+     ON CONFLICT(session_id, npc_id) DO UPDATE SET game_day = excluded.game_day, memory_id = excluded.memory_id, updated_at = excluded.updated_at
+       WHERE nights.game_day < excluded.game_day
+     RETURNING npc_id`,
+  ).bind(sessionId, npcId, today, mark, Date.now(), sessionId).all();
+  if (due !== 'settle' || claimed.results.length === 0) return;
+
+  const whom = aboutWhom({ memories: turned, beliefs, known, playerId });
+  const input = await askCharacter(env, {
+    npc,
+    messages: [{ role: 'user', content: buildNightContent({ today, memories: turned.sort((a, b) => a.id - b.id), beliefs, whom, playerId, names }) }],
+    tool: 'npc_night',
+    purpose: 'night',
+  });
+  const settled = sanitizeNight(input, { allowed: whom, playerId });
+  if (!settled || settled.length === 0) return;
+  const stamp = Date.now();
+  await env.DB.batch([
+    ...settled.map((b) => env.DB.prepare(
+      `INSERT INTO beliefs (session_id, npc_id, about, belief, mood, game_day, updated_at) SELECT ?, ?, ?, ?, ?, ?, ? ${WHILE_HERE}
+       ON CONFLICT(session_id, npc_id, about) DO UPDATE SET
+         belief = excluded.belief, mood = excluded.mood, game_day = excluded.game_day, updated_at = excluded.updated_at`,
+    ).bind(sessionId, npcId, b.about, b.belief, b.mood, today, stamp, sessionId)),
+    // Only so many are held. The ones longest left alone go.
+    env.DB.prepare(
+      `DELETE FROM beliefs WHERE session_id = ? AND npc_id = ? AND about NOT IN
+         (SELECT about FROM beliefs WHERE session_id = ? AND npc_id = ? ORDER BY game_day DESC, updated_at DESC LIMIT ?)`,
+    ).bind(sessionId, npcId, sessionId, npcId, NIGHT_LIMITS.kept),
+  ]);
 }
 
 // A god gets at least one whole day and night to answer. A prayer from a day
