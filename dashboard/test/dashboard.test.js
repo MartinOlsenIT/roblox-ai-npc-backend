@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { standingOf } from '../src/repute.js';
+import { standingOf as backendStandingOf } from '../../src/repute.js';
 
 const PASSWORD = 'correct-horse-battery-staple-123';
 const BASE = 'https://dash.test';
@@ -28,6 +30,7 @@ before(async () => {
       { type: 'ESModule', path: SRC + 'index.js' },
       { type: 'ESModule', path: SRC + 'auth.js' },
       { type: 'ESModule', path: SRC + 'html.js' },
+      { type: 'ESModule', path: SRC + 'repute.js' },
     ],
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: 'test-db' },
@@ -70,6 +73,23 @@ before(async () => {
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'talk', 400, 80000),
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(`${today.slice(0, 8)}01`, 'memory', 100, 20000),
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind('2020-01-01', 'think', 9, 99000000),
+    db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'night', 31, 900),
+  ]);
+  // Lasting beliefs, what the village makes of the player, gatherings, the buried and the world's own memory.
+  const saw = (npc, mood, importance) => db.prepare(`INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+    VALUES ('s_1234567890', ?, 'game', '1234567890', 'saw_deed', ?, ?, 'I saw it myself.', 3, ?)`).bind(npc, mood, importance, now);
+  await db.batch([
+    saw('villager_Lucia', 'angry', 7),
+    saw('villager_Aud', 'angry', 8),
+    db.prepare('INSERT INTO beliefs (session_id, npc_id, about, belief, mood, game_day, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind('s_1234567890', 'villager_Lucia', '1234567890', `The newcomer struck Aud, and I will not forget it ${EVIL}`, 'angry', 3, now),
+    db.prepare('INSERT INTO beliefs (session_id, npc_id, about, belief, mood, game_day, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind('s_1234567890', 'villager_Lucia', 'self', 'I am braver than I thought.', 'happy', 3, now),
+    db.prepare("INSERT INTO gatherings (session_id, kind, about, game_day, state, verdict, present, created_at) VALUES ('s_1234567890', 'thing', '1234567890', 3, 'over', 'outlawed', 4, ?)").bind(now),
+    db.prepare("INSERT INTO gatherings (session_id, kind, about, game_day, state, verdict, present, created_at) VALUES ('s_1234567890', 'burial', 'villager_Aud', 3, 'called', '', 0, ?)").bind(now),
+    db.prepare("INSERT INTO gone (session_id, npc_id, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 3, ?)").bind(now),
+    db.prepare("INSERT INTO happenings (session_id, kind, title, text, place, weight, far, game_day, created_at) VALUES ('s_1234567890', 'death', 'Aud is buried', ?, 'the_square', 5, 0, 3, ?)")
+      .bind(`Aud was laid in the ground ${EVIL}`, now),
   ]);
 });
 
@@ -211,6 +231,49 @@ test('session page shows what each villager thinks, believes, prays and tells', 
   assert.match(body, /ikkje sagt enno/);
   assert.match(body, /Snakkar med: odin/);
   assert.match(body, /1 bøn ventar på svar/);
+});
+
+test('session page shows lasting beliefs, what the village makes of the player, gatherings and the saga', async () => {
+  const body = await (await get('/s/s_1234567890', { cookie: await cookie() })).text();
+  assert.match(body, /Kva bygda meiner/);
+  assert.match(body, /<td>spelaren<\/td>\s*<td><span class="tag game">dårleg omtala<\/span><\/td>/);
+  assert.match(body, /har kome til å tru \(2\)/);
+  assert.match(body, /The newcomer struck Aud, and I will not forget it &lt;script&gt;/);
+  assert.match(body, /seg sjølv/);
+  assert.match(body, /Samlingar \(2\)/);
+  assert.match(body, /<td>ting<\/td>\s*<td>spelaren<\/td>/);
+  assert.match(body, /fredlaus/);
+  assert.match(body, /gravferd/);
+  assert.match(body, /kalla saman/);
+  assert.match(body, /død og gravlagd, dag 3/);
+  assert.match(body, /Det som har hendt i verda \(1\)/);
+  assert.match(body, /Aud was laid in the ground &lt;script&gt;/);
+  assert.ok(!body.includes('<script>alert'));
+  const overview = await (await get('/', { cookie: await cookie() })).text();
+  assert.match(overview, /Natt \(det dei kjem til å tru\)/);
+  assert.match(overview, /<td>31<\/td>/);
+});
+
+test('the dashboard reckons the village\'s view the way the backend does', () => {
+  const moods = ['grateful', 'happy', 'loyal', 'afraid', 'angry', 'betrayed', 'suspicious', 'calm'];
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  for (let round = 0; round < 300; round += 1) {
+    const memories = Array.from({ length: rnd(14) }, () => ({ npc_id: `v${rnd(5)}`, about: 'x', mood: moods[rnd(8)], importance: 1 + rnd(10), game_day: 20 - rnd(14) }));
+    const beliefs = Array.from({ length: rnd(4) }, (_, i) => ({ npc_id: `v${i}`, about: 'x', mood: moods[rnd(8)] }));
+    // (the backend's two questions to the database, answered here by hand)
+    const grouped = new Map();
+    for (const m of memories.filter((r) => r.game_day >= 20 - 10)) {
+      if (!grouped.has(m.mood)) grouped.set(m.mood, { mood: m.mood, weight: 0, who: new Set() });
+      grouped.get(m.mood).weight += m.importance;
+      grouped.get(m.mood).who.add(m.npc_id);
+    }
+    const memoryRows = [...grouped.values()].map((g) => ({ mood: g.mood, weight: g.weight, people: g.who.size }));
+    const counted = new Map();
+    for (const b of beliefs) counted.set(b.mood, (counted.get(b.mood) || 0) + 1);
+    const beliefRows = [...counted].map(([mood, n]) => ({ mood, n }));
+    assert.deepEqual(standingOf(memories, beliefs, 'x', 20), backendStandingOf(memoryRows, beliefRows), `round ${round}`);
+  }
 });
 
 test('bad or unknown session ids give 404, not an error', async () => {

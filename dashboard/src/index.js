@@ -9,6 +9,7 @@
 
 import { checkPassword, clearSessionCookie, isLoggedIn, makeSessionCookie, passwordIsUsable } from './auth.js';
 import { CSS, SECURITY_HEADERS, ago, esc, html, page, raw, when } from './html.js';
+import { REPUTE, STANDING_WORDS, standingOf } from './repute.js';
 
 const SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const KIND = /^[a-z_]{1,40}$/;
@@ -230,12 +231,13 @@ async function overview(env) {
     <h2>Kostnad per dag denne månaden</h2>
     ${days.size === 0 ? html`<p class="dim">Ingenting brukt enno denne månaden.</p>` : html`
     <table>
-      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>I alt</th></tr>
+      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>Natt (det dei kjem til å tru)</th><th>Kosta</th><th>I alt</th></tr>
       ${[...days.values()].map((d) => html`<tr>
         <td>${d.day}</td>
         ${cell(d.think)}
         ${cell(d.talk)}
         ${cell(d.memory)}
+        ${cell(d.night)}
         <td>${dollars(d.total, 4)}</td>
       </tr>`)}
     </table>`}
@@ -280,6 +282,10 @@ async function securityPage(env, url) {
   return page('Tryggleikslogg', body);
 }
 
+const GATHER_WORDS = { thing: 'ting', burial: 'gravferd', feast: 'gilde' };
+const VERDICT_WORDS = { outlawed: 'fredlaus', fined: 'bot', cleared: 'frikjend' };
+const NOT_PEOPLE = ['self', 'village', 'nobody', 'player', ''];
+
 function beacon(importance) {
   const n = Math.max(0, Math.min(10, Number(importance) || 0));
   return '●'.repeat(n) + '○'.repeat(10 - n);
@@ -301,7 +307,9 @@ async function sessionPage(env, sessionId) {
   const session = await env.DB.prepare('SELECT id, player_id, created_at, last_seen, ended_at FROM sessions WHERE id = ?').bind(sessionId).first();
   if (!session) return page('Ikkje funne', html`<h1>Fann ikkje denne spelar-verda</h1><p><a href="/">Tilbake</a></p>`, { status: 404 });
 
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks] = await Promise.all([
+  // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
+  const none = () => ({ results: [] });
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -317,6 +325,10 @@ async function sessionPage(env, sessionId) {
        WHERE session_id = ? ORDER BY id DESC LIMIT 500`,
     ).bind(sessionId).all(),
     env.DB.prepare('SELECT npc_id, speaker FROM talks WHERE session_id = ?').bind(sessionId).all(),
+    env.DB.prepare('SELECT npc_id, about, belief, mood, game_day FROM beliefs WHERE session_id = ? ORDER BY game_day DESC, updated_at DESC').bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT id, kind, about, game_day, state, verdict, present FROM gatherings WHERE session_id = ? ORDER BY id DESC LIMIT 100').bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT npc_id, game_day FROM gone WHERE session_id = ?').bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT kind, title, text, place, weight, far, game_day FROM happenings WHERE session_id = ? ORDER BY id DESC LIMIT 60').bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
 
@@ -340,6 +352,17 @@ async function sessionPage(env, sessionId) {
   const prayersBy = byNpc(prayers.results);
   const tellingsBy = byNpc(tellings.results);
   const waiting = prayers.results.filter((p) => p.answer === null).length;
+  const heldBy = byNpc(held.results);
+  const goneOn = new Map(gone.results.map((g) => [g.npc_id, g.game_day]));
+
+  // How the village as a whole looks at the player, and at any god or stranger it remembers.
+  const today = Math.max(0, ...minds.results.map((m) => m.game_day), ...memories.results.map((m) => m.game_day));
+  const others = new Set([String(session.player_id)]);
+  for (const row of [...memories.results, ...held.results]) {
+    if (!villagerNames.has(row.about) && !NOT_PEOPLE.includes(String(row.about))) others.add(String(row.about));
+  }
+  const standings = [...others].map((id) => ({ id, standing: standingOf(memories.results, held.results, id, today) }))
+    .filter((s) => s.standing || s.id === String(session.player_id));
 
   const npcBlocks = npcs.results.map((n) => {
     const mems = memoriesBy.get(n.npc_id) || [];
@@ -349,17 +372,29 @@ async function sessionPage(env, sessionId) {
     const prayed = prayersBy.get(n.npc_id) || [];
     const told = tellingsBy.get(n.npc_id) || [];
     const withWhom = talkWith.get(n.npc_id);
+    const holds = heldBy.get(n.npc_id) || [];
     return html`<section class="npc" id="npc-${n.npc_id}">
       <div class="npc-head">
         <h3>${n.name}</h3>
         <span class="tag ${n.kind === 'vampire' ? 'vampire' : 'mortal'}">${n.kind === 'vampire' ? 'vampyr' : 'menneske'}</span>
         <span class="dim">${n.npc_id}</span>
         <span class="dim">· ${mems.length} minne</span>
+        ${goneOn.has(n.npc_id) ? html`<span class="tag">død og gravlagd, dag ${goneOn.get(n.npc_id)}</span>` : ''}
       </div>
       ${coreList(n.core)}
       ${mind ? html`<p class="mind"><span class="who">Tenkjer no:</span><span class="tag chat">${mind.mood}</span> <span class="thought">${mind.thought}</span>
         <span class="dim">· dag ${mind.game_day} · ${ago(mind.updated_at)}</span></p>` : ''}
       ${beliefs.length > 0 ? html`<p class="mind"><span class="who">Tru:</span>${beliefs.map((f, i) => html`${i ? ' · ' : ''}${f.god} ${f.level}/10`)}</p>` : ''}
+      ${holds.length > 0 ? html`<h2>Det ${n.name} har kome til å tru (${holds.length})</h2>
+      <table>
+        <tr><th>Om</th><th>Humør</th><th>Trua</th><th>Dag</th></tr>
+        ${holds.map((b) => html`<tr>
+          <td>${b.about === 'self' ? 'seg sjølv' : b.about === 'village' ? 'bygda' : whoIs(b.about)}</td>
+          <td>${b.mood || ''}</td>
+          <td class="text">${b.belief}</td>
+          <td>${b.game_day}</td>
+        </tr>`)}
+      </table>` : ''}
       ${mems.length === 0 ? html`<p class="dim">Ingen minne enno.</p>` : html`
       <table>
         <tr><th>Viktig</th><th>Om</th><th>Kva</th><th>Humør</th><th>Notat</th><th>Dag</th><th>Kjelde</th></tr>
@@ -407,6 +442,42 @@ async function sessionPage(env, sessionId) {
     <h1>${playerLabel(session.player_id, names)}</h1>
     <p class="dim">Verd ${session.id} · starta ${when(session.created_at)} · sist aktiv ${ago(session.last_seen)}${session.ended_at ? raw(` · avslutta ${esc(when(session.ended_at))}`) : ''}</p>
     ${waiting > 0 ? html`<p><span class="tag game">${waiting} ${waiting === 1 ? 'bøn' : 'bøner'} ventar på svar</span> <span class="dim">Ein gud svarar i spelet med tasten I.</span></p>` : ''}
+    <h2>Kva bygda meiner</h2>
+    <table>
+      <tr><th>Om</th><th>Omdøme</th><th>Godhug</th><th>Frykt</th><th>Uvilje</th></tr>
+      ${standings.map((s) => html`<tr>
+        <td>${whoIs(s.id)}</td>
+        <td>${s.standing ? html`<span class="tag game">${STANDING_WORDS[s.standing.word] || s.standing.word}</span>` : html`<span class="dim">ikkje noko snakk enno</span>`}</td>
+        <td>${s.standing ? s.standing.love : 0}</td>
+        <td>${s.standing ? s.standing.fear : 0}</td>
+        <td>${s.standing ? s.standing.hate : 0}</td>
+      </tr>`)}
+    </table>
+    <p class="dim">Rekna frå det bygdefolket hugsar frå dei siste ${REPUTE.days} speldagane og det dei har kome til å tru. Alle i bygda får høyre dette.</p>
+    ${gatherings.results.length > 0 ? html`<h2>Samlingar (${gatherings.results.length})</h2>
+    <table>
+      <tr><th>Dag</th><th>Kva</th><th>Om</th><th>Stode</th><th>Dom</th><th>Til stades</th></tr>
+      ${gatherings.results.map((g) => html`<tr>
+        <td>${g.game_day}</td>
+        <td>${GATHER_WORDS[g.kind] || g.kind}</td>
+        <td>${whoIs(g.about)}</td>
+        <td>${g.state === 'called' ? html`<span class="tag game">kalla saman</span>` : g.present > 0 ? html`<span class="tag">halden</span>` : html`<span class="dim">ikkje halden</span>`}</td>
+        <td>${g.verdict ? html`<span class="tag">${VERDICT_WORDS[g.verdict] || g.verdict}</span>` : ''}</td>
+        <td>${g.present}</td>
+      </tr>`)}
+    </table>` : ''}
+    ${happenings.results.length > 0 ? html`<h2>Det som har hendt i verda (${happenings.results.length})</h2>
+    <table>
+      <tr><th>Viktig</th><th>Dag</th><th>Kva</th><th>Overskrift</th><th>Det folk har høyrt</th><th>Stad</th></tr>
+      ${happenings.results.map((h) => html`<tr>
+        <td><span class="beacon" title="${h.weight}/10">${beacon(h.weight)}</span></td>
+        <td>${h.game_day}</td>
+        <td>${h.kind}${h.far ? html` <span class="dim">(langvegs frå)</span>` : ''}</td>
+        <td>${h.title}</td>
+        <td class="text">${h.text}</td>
+        <td>${h.place}</td>
+      </tr>`)}
+    </table>` : ''}
     <h2>NPC-ar og minna deira (${npcs.results.length})</h2>
     ${npcBlocks.length === 0 ? html`<p class="dim">Ingen NPC-ar i denne verda enno.</p>` : npcBlocks}
     <h2>Tryggleiks-hendingar for denne spelaren</h2>

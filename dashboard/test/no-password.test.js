@@ -8,7 +8,7 @@ const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 test('with no or a short password set, nobody gets in', async () => {
   for (const bindings of [{}, { DASHBOARD_PASSWORD: 'short' }]) {
     const mf = new Miniflare(convertV4MiniflareOptions({
-      modules: ['index.js', 'auth.js', 'html.js'].map((f) => ({ type: 'ESModule', path: SRC + f })),
+      modules: ['index.js', 'auth.js', 'html.js', 'repute.js'].map((f) => ({ type: 'ESModule', path: SRC + f })),
       compatibilityDate: '2026-01-01',
       d1Databases: { DB: 'x' },
       bindings,
