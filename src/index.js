@@ -32,6 +32,7 @@ import {
   madeOf,
   isGod,
   presenceOf,
+  isGuest,
 } from './lib.js';
 import {
   json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc,
@@ -39,6 +40,7 @@ import {
 } from './common.js';
 import { MIND_LIMITS } from './minds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
+import { standingOf, reputeLines, reputeStatements } from './repute.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer } from './mind-routes.js';
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople,
@@ -199,7 +201,7 @@ async function handleMessage(env, body, path) {
     await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).run();
   }
 
-  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows, goneRows, beliefRows] = await Promise.all([
+  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows, goneRows, beliefRows, reputeRows, reputeBeliefRows] = await Promise.all([
     // (the list below ends with what this one has come to hold true)
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
@@ -219,6 +221,7 @@ async function handleMessage(env, body, path) {
     placesStatement(env, sessionId).all(),
     goneStatement(env, sessionId).all(),
     env.DB.prepare('SELECT about, belief, mood, game_day FROM beliefs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).all(),
+    ...reputeStatements(env, sessionId, aboutId, scene.gameDay).map((q) => q.all()),
   ]);
 
   const memories = pickMemories(memoryRows.results.map(toMemory), {
@@ -245,6 +248,8 @@ async function handleMessage(env, body, path) {
         world: [
           ...villageLines({ people: otherPeople(nameRows.results, npcId, goneRows.results), places: readPlaces(placeRows.results) }),
           ...worldLines({ news: newsRows.results.map(toNews), story: storyRows.results.map(toStory), today: scene.gameDay, talk: true }),
+          // (the one who speaks is the one the village has a view of)
+          ...(aboutId !== playerId && !isGuest(aboutId) ? [] : reputeLines(standingOf(reputeRows.results, reputeBeliefRows.results), { who: namer({ playerId })(aboutId), id: aboutId, talk: true })),
         ],
       }),
     }],

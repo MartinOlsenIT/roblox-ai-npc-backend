@@ -25,6 +25,8 @@ export const STEPS = ['stroll', 'work', 'rest', 'talk_to', 'watch', 'go_home', '
 const OLD_STEP = { kneel: 'watch', flee: 'hide', attack: 'watch' };
 // What one villager can do to another of their own accord (step "act"), for a game that says it can show it
 // (scene.acts). Keys of DEEDS: everybody who sees it is told through the same door as any other deed.
+// What may be done to a god who stands there: a gift, to win or keep their favour.
+export const OFFERINGS = ['give', 'feed'];
 export const ACTS = ['insult', 'mock', 'shove', 'threaten', 'spit_on', 'throw_at', 'help', 'give', 'feed', 'comfort', 'embrace', 'kiss'];
 
 export const PRAYER_KINDS = [
@@ -477,7 +479,9 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
     }
     if (act === 'act') {
       // A deed needs one who is close by (a villager, or the newcomer; never a god, never oneself) and a deed from the list.
-      const close = scene.acts && scene.people.includes(partner) && (listeners.includes(partner) || partner === playerId);
+      // (a god may be brought a gift, and nothing else is done to one)
+      const offering = isGod(partner) && OFFERINGS.includes(raw.deed);
+      const close = scene.acts && scene.people.includes(partner) && (listeners.includes(partner) || partner === playerId || offering);
       if (close && ACTS.includes(raw.deed)) {
         steps.push({ do: 'act', at: null, with: partner, say, reply: '', about: null, deed: raw.deed });
         continue;

@@ -20,6 +20,7 @@ import {
   answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord, guestIn,
 } from './minds.js';
 import { deedMemory } from './deeds.js';
+import { standingOf, reputeLines, reputeStatements } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
 import { GODS } from './world.js';
 import { worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, goneStatement } from './world-routes.js';
@@ -99,7 +100,7 @@ export async function handleThink(env, body, path, ctx) {
   // The one from outside who is here: the newcomer, or a god or an old man from the road in their place.
   const visitor = guestIn(scene) || playerId;
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, reputeRows, reputeBeliefRows] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -127,6 +128,7 @@ export async function handleThink(env, body, path, ctx) {
     goneStatement(env, sessionId),
     env.DB.prepare('SELECT about, belief, mood, game_day FROM beliefs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     env.DB.prepare('SELECT game_day, memory_id FROM nights WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
+    ...reputeStatements(env, sessionId, visitor, scene.gameDay),
   ])).map((r) => r.results);
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
@@ -144,6 +146,8 @@ export async function handleThink(env, body, path, ctx) {
     const core = JSON.parse(r.core);
     return { id: r.npc_id, name: r.name, job: core.job, temper: core.personality };
   });
+  // How the one from outside stands with the village as a whole (repute.js).
+  const standing = standingOf(reputeRows, reputeBeliefRows);
   const canPray = mayPray({
     lastPrayerDay: prayerRows.length ? prayerRows[0].game_day : null, gameDay: scene.gameDay, sights: scene.sights,
     shaken: shakenByNews(news, scene.gameDay),
@@ -174,6 +178,10 @@ export async function handleThink(env, body, path, ctx) {
           // (the places are in the scene already: here only who is who)
           ...villageLines({ people: otherPeople(npcRows, npcId, goneRows) }),
           ...worldLines({ news, story: storyRows.map(toStory), today: scene.gameDay, npcId }),
+          ...reputeLines(standing, {
+            who: namer({ playerId, names })(visitor), id: visitor, crowd: people.length, acts: scene.acts === true,
+            here: scene.people.includes(visitor) || (scene.sees || []).includes(visitor),
+          }),
         ],
       }),
     }],
@@ -269,6 +277,8 @@ export async function handleThink(env, body, path, ctx) {
     prayer: thought.prayer ? { id: ids.at(-1), ...thought.prayer } : null,
     hail: thought.hail,
     gasp: thought.gasp,
+    // (how the one from outside stands in the village just now: a word for the game to show, or null)
+    standing: standing ? standing.word : null,
     ifIBump: thought.ifIBump,
     ifBumped: thought.ifBumped,
     nextThinkIn: nextThinkIn(scene.near, pace),
