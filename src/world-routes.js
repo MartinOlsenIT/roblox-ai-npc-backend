@@ -5,12 +5,14 @@
 //   /world/story     the player passed a checkpoint of the story
 //   /world/history   everything so far, for the game's history tab and story bar
 //   /npc/gone        a villager is dead and buried
+//   /world/gathering the game has held a gathering the backend called, and says who was there
 //
 // None of these call Claude. The news reaches the villagers through
 // /npc/think and /npc/message, which read it with worldStatements below.
 
 import { json, badRequest, logSecurity, takeAllowance } from './common.js';
-import { madeOf } from './lib.js';
+import { madeOf, namer } from './lib.js';
+import { GATHER, validateGatheringRequest, toGathering, stanceOf, verdictOf, gatherMemory, gatherNews } from './gatherings.js';
 import { NEWS_LIMITS, validateNewsRequest, validateStoryRequest, validateHistoryRequest, validateGoneRequest } from './news.js';
 
 // The two questions a thought or a talk asks about the world.
@@ -162,3 +164,73 @@ export async function handleGone(env, body, path) {
   ).bind(sessionId, npcId, gameDay, Date.now()).run();
   return json({ ok: true, new: done.meta.changes > 0 });
 }
+
+// ---------------------------------------------------------------------------
+// Gatherings (gatherings.js). The backend calls one in /npc/think; the game holds it.
+// ---------------------------------------------------------------------------
+
+// What a thought asks: the last gatherings of this world, and whom it has buried when.
+export function gatheringStatements(env, sessionId) {
+  return [
+    env.DB.prepare('SELECT id, kind, about, game_day, state, verdict FROM gatherings WHERE session_id = ? ORDER BY id DESC LIMIT 8').bind(sessionId),
+    env.DB.prepare('SELECT npc_id, game_day FROM gone WHERE session_id = ? ORDER BY game_day DESC LIMIT 6').bind(sessionId),
+  ];
+}
+
+// POST /world/gathering   { sessionId, playerId, id, present: [npcId], gameDay }
+// It is over. For the thing, the verdict is what those who stood there hold, each from their own memories.
+export async function handleGathering(env, body, path) {
+  const checked = validateGatheringRequest(body);
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  const { sessionId, playerId, id, present, gameDay } = checked.value;
+
+  const refused = await ownWorld(env, path, sessionId, playerId);
+  if (refused) return refused;
+  const row = await env.DB.prepare('SELECT id, kind, about, game_day, state, verdict FROM gatherings WHERE session_id = ? AND id = ?').bind(sessionId, id).first();
+  if (!row) return json({ error: 'gathering_not_found' }, 404);
+  const g = toGathering(row);
+  if (g.state !== 'called') return json({ ok: true, kind: g.kind, verdict: g.verdict || null, again: true });
+
+  const [npcRows, moodRows, beliefRows] = (await env.DB.batch([
+    env.DB.prepare('SELECT npc_id, name FROM npcs WHERE session_id = ?').bind(sessionId),
+    env.DB.prepare(
+      `SELECT npc_id, mood, SUM(importance) AS weight FROM memories
+       WHERE session_id = ? AND about = ? AND game_day >= ? GROUP BY npc_id, mood`,
+    ).bind(sessionId, g.about, gameDay - 10),
+    env.DB.prepare('SELECT npc_id, mood, 8 AS weight FROM beliefs WHERE session_id = ? AND about = ?').bind(sessionId, g.about),
+  ])).map((r) => r.results);
+  const names = Object.fromEntries(npcRows.map((r) => [r.npc_id, r.name]));
+  const there = present.filter((npcId) => Object.hasOwn(names, npcId) && npcId !== g.about);
+  const who = namer({ playerId, names })(g.about);
+
+  const stances = Object.fromEntries(there.map((npcId) => [npcId, stanceOf([...moodRows, ...beliefRows].filter((r) => r.npc_id === npcId))]));
+  // A thing that nobody came to settles nothing.
+  const judged = g.kind === 'thing' && there.length > 0 ? verdictOf(Object.values(stances)) : null;
+  const verdict = judged ? judged.verdict : '';
+  const news = there.length > 0 ? gatherNews(g, { who, verdict }) : null;
+  const stamp = Date.now();
+  const done = await env.DB.batch([
+    env.DB.prepare("UPDATE gatherings SET state = 'over', verdict = ?, present = ? WHERE session_id = ? AND id = ? AND state = 'called' RETURNING id")
+      .bind(verdict, there.length, sessionId, id),
+    ...there.map((npcId) => {
+      const m = gatherMemory(g, { who, verdict, stance: stances[npcId] });
+      return env.DB.prepare(
+        `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+         VALUES (?, ?, 'game', ?, 'gathering', ?, ?, ?, ?, ?)`,
+      ).bind(sessionId, npcId, g.about, m.mood, m.importance, m.note, gameDay, stamp);
+    }),
+    ...(news ? [env.DB.prepare(
+      `INSERT INTO happenings (session_id, kind, title, text, place, weight, far, game_day, created_at) VALUES (?, ?, ?, ?, '', ?, 0, ?, ?)`,
+    ).bind(sessionId, news.kind, news.title.slice(0, NEWS_LIMITS.title), news.text.slice(0, NEWS_LIMITS.text), news.weight, gameDay, stamp)] : []),
+  ]);
+  if (done[0].results.length === 0) return json({ ok: true, kind: g.kind, verdict: null, again: true });
+  return json({
+    ok: true, kind: g.kind, about: g.about, present: there.length,
+    verdict: judged ? judged.verdict : null, against: judged ? judged.against : 0, for: judged ? judged.for : 0,
+  });
+}
+
+// A gathering that was called and never held is let go.
+export const dropGathering = (env, sessionId, id) =>
+  env.DB.prepare("UPDATE gatherings SET state = 'over' WHERE session_id = ? AND id = ? AND state = 'called'").bind(sessionId, id).run();
+export const GATHER_OPEN_DAYS = GATHER.open;

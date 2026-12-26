@@ -23,7 +23,11 @@ import { deedMemory } from './deeds.js';
 import { standingOf, reputeLines, reputeStatements } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
 import { GODS } from './world.js';
-import { worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, goneStatement } from './world-routes.js';
+import {
+  worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, goneStatement,
+  gatheringStatements, dropGathering, GATHER_OPEN_DAYS,
+} from './world-routes.js';
+import { gatheringDue, gatherLines, toGathering, VERDICTS } from './gatherings.js';
 import { worldLines, shakenByNews, villageLines, PLACES_KEPT } from './news.js';
 
 const MEMORIES_IN_A_THOUGHT = 6;
@@ -100,7 +104,7 @@ export async function handleThink(env, body, path, ctx) {
   // The one from outside who is here: the newcomer, or a god or an old man from the road in their place.
   const visitor = guestIn(scene) || playerId;
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, reputeRows, reputeBeliefRows] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, reputeRows, reputeBeliefRows, gatherRows, buriedRows] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -129,6 +133,7 @@ export async function handleThink(env, body, path, ctx) {
     env.DB.prepare('SELECT about, belief, mood, game_day FROM beliefs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     env.DB.prepare('SELECT game_day, memory_id FROM nights WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     ...reputeStatements(env, sessionId, visitor, scene.gameDay),
+    ...gatheringStatements(env, sessionId),
   ])).map((r) => r.results);
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
@@ -148,6 +153,28 @@ export async function handleThink(env, body, path, ctx) {
   });
   // How the one from outside stands with the village as a whole (repute.js).
   const standing = standingOf(reputeRows, reputeBeliefRows);
+  // Is the village coming together, or is there cause for it? One gathering at a time (gatherings.js).
+  const past = gatherRows.map(toGathering);
+  let gathering = past.find((g) => g.state === 'called') || null;
+  if (gathering && scene.gameDay - gathering.gameDay > GATHER_OPEN_DAYS) {
+    await dropGathering(env, sessionId, gathering.id);
+    gathering.state = 'over';
+    gathering = null;
+  }
+  if (!gathering) {
+    const due = gatheringDue({
+      standing, visitor, today: scene.gameDay, past,
+      gone: buriedRows.map((r) => ({ npcId: r.npc_id, gameDay: r.game_day })),
+    });
+    if (due) {
+      const made = await env.DB.prepare(
+        `INSERT INTO gatherings (session_id, kind, about, game_day, state, created_at) SELECT ?, ?, ?, ?, 'called', ?
+         WHERE NOT EXISTS (SELECT 1 FROM gatherings WHERE session_id = ? AND state = 'called') RETURNING id`,
+      ).bind(sessionId, due.kind, due.about, scene.gameDay, Date.now(), sessionId).first();
+      if (made) gathering = { id: made.id, ...due, gameDay: scene.gameDay, state: 'called', verdict: '' };
+    }
+  }
+  const lastThing = past.find((g) => g.kind === 'thing' && g.state === 'over' && VERDICTS.includes(g.verdict)) || null;
   const canPray = mayPray({
     lastPrayerDay: prayerRows.length ? prayerRows[0].game_day : null, gameDay: scene.gameDay, sights: scene.sights,
     shaken: shakenByNews(news, scene.gameDay),
@@ -182,6 +209,8 @@ export async function handleThink(env, body, path, ctx) {
             who: namer({ playerId, names })(visitor), id: visitor, crowd: people.length, acts: scene.acts === true,
             here: scene.people.includes(visitor) || (scene.sees || []).includes(visitor),
           }),
+          ...gatherLines(lastThing, { who: namer({ playerId, names })(lastThing ? lastThing.about : ''), today: scene.gameDay }),
+          ...gatherLines(gathering, { who: namer({ playerId, names })(gathering ? gathering.about : ''), there: scene.gathering, today: scene.gameDay }),
         ],
       }),
     }],
@@ -279,6 +308,8 @@ export async function handleThink(env, body, path, ctx) {
     gasp: thought.gasp,
     // (how the one from outside stands in the village just now: a word for the game to show, or null)
     standing: standing ? standing.word : null,
+    // (a gathering the village is called to: the game brings them together and tells /world/gathering who came)
+    gathering: gathering ? { id: gathering.id, kind: gathering.kind, about: gathering.about } : null,
     ifIBump: thought.ifIBump,
     ifBumped: thought.ifBumped,
     nextThinkIn: nextThinkIn(scene.near, pace),

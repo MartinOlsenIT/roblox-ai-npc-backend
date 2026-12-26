@@ -217,3 +217,19 @@ CREATE TABLE IF NOT EXISTS nights (
   updated_at  INTEGER NOT NULL,
   PRIMARY KEY (session_id, npc_id)
 );
+
+-- When the village comes together: a burial, a feast, the thing. Called by the
+-- backend when there is cause, held by the game, and for the thing closed with
+-- a verdict reckoned from what those who stood there remember.
+CREATE TABLE IF NOT EXISTS gatherings (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id  TEXT NOT NULL,
+  kind        TEXT NOT NULL,           -- 'burial', 'feast' or 'thing'
+  about       TEXT NOT NULL,           -- whom it is held for, or over
+  game_day    INTEGER NOT NULL,
+  state       TEXT NOT NULL,           -- 'called' or 'over'
+  verdict     TEXT NOT NULL DEFAULT '',
+  present     INTEGER NOT NULL DEFAULT 0,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS gatherings_by_world ON gatherings (session_id, id);

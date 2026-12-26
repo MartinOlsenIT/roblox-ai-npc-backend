@@ -296,6 +296,19 @@ several villagers, people dare what they would not dare alone. A feared god is b
 and `feed` may be done to a god, and nothing else. The answer to `/npc/think` carries the word as `standing`
 (or null), for the game to show.
 
+## When the village comes together
+
+The backend calls a gathering when there is cause (`src/gatherings.js`): a **burial** when the game has
+reported a villager buried, a **feast** in honour of the one the village has taken to its heart, and the
+**thing** over a newcomer the village has come to hate (never over a god). One at a time. The answer to
+`/npc/think` carries it as `gathering: { id, kind, about }`; the game brings the villagers together, sends
+`scene.gathering: true` with the thoughts of those who stand there (they are then told where they are and what
+is fitting), and afterwards posts `/world/gathering` with `{ id, present: [npcId], gameDay }`. For the thing
+the answer holds the verdict, reckoned from what each one who stood there remembers of the accused:
+`outlawed` (at least three against, twice as many as for, and half of those present), `fined` (more against
+than for), or `cleared`. Everyone who was there keeps a memory of it, the rest hear it as news, and for some
+days every villager knows the verdict. A gathering the game never holds is dropped after a day. No call to Claude.
+
 ## How memory works
 
 | Layer | Where | Lasts |

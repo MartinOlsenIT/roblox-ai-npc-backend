@@ -45,6 +45,7 @@ import { handleThink, handleTold, handlePrayers, handleAnswer } from './mind-rou
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople,
   goneStatement,
+  handleGathering,
 } from './world-routes.js';
 import { worldLines, villageLines } from './news.js';
 
@@ -90,6 +91,7 @@ const GAME_ROUTES = {
   '/world/story': handleStory,
   '/world/history': handleHistory,
   '/npc/gone': handleGone,
+  '/world/gathering': handleGathering,
 };
 
 async function route(request, env, ctx) {

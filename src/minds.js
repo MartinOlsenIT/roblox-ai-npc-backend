@@ -160,6 +160,7 @@ export function validateThinkRequest(body) {
   }
   if (scene.eyes !== undefined && typeof scene.eyes !== 'boolean') return fail('bad eyes');
   if (scene.acts !== undefined && typeof scene.acts !== 'boolean') return fail('bad acts');
+  if (scene.gathering !== undefined && typeof scene.gathering !== 'boolean') return fail('bad gathering');
 
   return {
     ok: true,
@@ -179,6 +180,8 @@ export function validateThinkRequest(body) {
         eyes: scene.eyes === true,
         // A game whose villagers can do things to each other (step "act").
         acts: scene.acts === true,
+        // This villager stands in the gathering the backend has called (a burial, a feast, the thing).
+        gathering: scene.gathering === true,
       },
     },
   };

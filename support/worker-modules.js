@@ -4,5 +4,5 @@ import { fileURLToPath } from 'node:url';
 
 const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 
-export const workerModules = ['index.js', 'common.js', 'mind-routes.js', 'minds.js', 'lib.js', 'world.js', 'news.js', 'deeds.js', 'powers.js', 'world-routes.js', 'nights.js', 'repute.js']
+export const workerModules = ['index.js', 'common.js', 'mind-routes.js', 'minds.js', 'lib.js', 'world.js', 'news.js', 'deeds.js', 'powers.js', 'world-routes.js', 'nights.js', 'repute.js', 'gatherings.js']
   .map((name) => ({ type: 'ESModule', path: SRC + name }));

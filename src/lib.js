@@ -471,7 +471,7 @@ const EVENT_WORDS = {
   saw_god: 'I saw {who} with my own eyes.', blessed_by_god: '{who} was good to me.', punished_by_god: '{who} was angry with me.',
   prayer_answered: '', prayer_unanswered: '', heard_from: 'Village talk about {who}.',
   saw_power: 'I saw {who} do what no human can do.', found_body: 'I found {who} dead.', went_missing: '{who} was gone one morning.',
-  saw_deed: '', done_to_me: '',
+  saw_deed: '', done_to_me: '', gathering: '',
 };
 
 export function memoryLine(m, nameOf) {
