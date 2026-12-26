@@ -121,6 +121,9 @@ test('the thing: a hated newcomer is judged by those who stand there, each from 
   const thought = calls.filter((c) => c.tool_choice.name === 'npc_think').at(-1).messages.at(-1).content;
   assert.match(thought, /The thing met on day 3 and outlawed the newcomer\. Nobody here owes them roof, food or greeting/);
   assert.match(thought, /The thing met and outlawed the newcomer/);
+  // (and nobody says any longer that they must answer at the thing)
+  assert.match(thought, /The thing has outlawed the newcomer: nobody owes them roof, food or greeting/);
+  assert.doesNotMatch(thought, /must answer for it at the thing/);
   // Days later they are still hated, but nobody is judged twice for the same old deeds: only a wrong done since calls a new thing.
   assert.equal((await think('villager_Tove', { people: ['4242'], gameDay: 8 })).body.gathering, null);
   await db.prepare("INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at) VALUES ('s_4242', 'villager_Tove', 'game', '4242', 'saw_deed', 'angry', 7, 'I saw it myself.', 8, ?)")

@@ -99,6 +99,9 @@ test('a keeper writes a page from what has happened, once a day, and the game ca
   assert.doesNotMatch(said, /SECRET-FROM-A-TALK/);
   assert.doesNotMatch(said, /4242/);
   assert.match(asked.system.map((b) => b.text).join('\n'), /You are the skald here/);
+  // He was only where his own list says, and the newcomer is neither he nor she.
+  assert.match(said, /put neither yourself nor anybody else at a thing, a burial or a deed unless it is written there/);
+  assert.match(said, /is "they", never "he" or "she"/);
 
   let book = (await post('/world/book', me)).body.pages;
   assert.deepEqual(book, [{ id: book[0].id, part: 'present', keeper: 'skald', by: 'Brage', title: PAGE.title, text: PAGE.text, gameDay: 3 }]);
@@ -119,6 +122,14 @@ test('a keeper writes a page from what has happened, once a day, and the game ca
   assert.doesNotMatch(second, /A stranger struck a man/);
   assert.match(second, /Your own earlier pages: "The Stranger at the Well"/);
   assert.equal((await post('/world/book', me)).body.pages.length, 2);
+
+  // Asked in a talk, he knows his newest verse by heart; one who is no keeper is told of no page.
+  answer.npc_page = { title: 'The Jarl Rides North', text: 'Ten men rode north,\nthe jarl before them.\nThe hall stands empty,\nthe hearth burns low.' };
+  await post('/npc/message', { ...me, npcId: 'villager_Brage', message: 'Do you have a verse?', scene: { place: 'well', targets: ['player'], gameDay: 5 } });
+  assert.match(prompt(), /- The verse I made last, on day 5, called "The Stranger at the Well" \(my own work: I know it by heart/);
+  assert.match(prompt(), / {2}Blood on the well-stones,\n {2}the stranger struck Ketil\./);
+  await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'Do you have a verse?', scene: { place: 'well', targets: ['player'], gameDay: 5 } });
+  assert.doesNotMatch(prompt(), /I know it by heart/);
 
   // Another player cannot read this world's book, and the book outlives the session.
   assert.equal((await post('/world/book', { sessionId: 's_4242', playerId: '999' })).status, 403);

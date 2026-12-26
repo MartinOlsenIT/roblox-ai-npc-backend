@@ -211,6 +211,7 @@ export async function handleThink(env, body, path, ctx) {
           ...reputeLines(standing, {
             who: namer({ playerId, names })(visitor), id: visitor, crowd: people.length, acts: scene.acts === true,
             here: scene.people.includes(visitor) || (scene.sees || []).includes(visitor),
+            outlawed: Boolean(lastThing && lastThing.about === visitor && lastThing.verdict === 'outlawed'),
           }),
           ...gatherLines(lastThing, { who: namer({ playerId, names })(lastThing ? lastThing.about : ''), today: scene.gameDay }),
           ...gatherLines(gathering, { who: namer({ playerId, names })(gathering ? gathering.about : ''), there: scene.gathering, today: scene.gameDay }),
@@ -308,7 +309,7 @@ export async function handleThink(env, body, path, ctx) {
     const nameOf = namer({ playerId, names });
     const page = writePage(env, {
       npc, keeper, sessionId, npcId, today: scene.gameDay, nameOf,
-      standing: standing ? reputeLines(standing, { who: nameOf(visitor), id: visitor, talk: true }).slice(0, 1) : [],
+      view: standing ? { who: nameOf(visitor), word: standing.word } : null,
     }).catch((error) => console.error('page failed', error && error.message));
     if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(page);
     else await page;
@@ -372,7 +373,7 @@ async function sleepOn(env, { npc, sessionId, npcId, playerId, today, memories, 
 }
 
 // A keeper writes one page of the world's book: from the game's own happenings and what they saw themselves, nothing else (book.js).
-async function writePage(env, { npc, keeper, sessionId, npcId, today, nameOf, standing }) {
+async function writePage(env, { npc, keeper, sessionId, npcId, today, nameOf, view }) {
   const mine = (await env.DB.prepare(
     "SELECT title, game_day, upto, story_upto FROM pages WHERE session_id = ? AND npc_id = ? AND text != '' ORDER BY id DESC LIMIT ?",
   ).bind(sessionId, npcId, BOOK.earlier).all()).results;
@@ -384,7 +385,8 @@ async function writePage(env, { npc, keeper, sessionId, npcId, today, nameOf, st
     env.DB.prepare(
       `SELECT about, mood, note, game_day FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'game'
        AND event_type IN ('saw_deed', 'done_to_me', 'gathering') AND game_day >= ? ORDER BY importance DESC, id DESC LIMIT ?`,
-    ).bind(sessionId, npcId, last ? last.gameDay : today - 3, BOOK.memoriesIn),
+    // (a first page reaches back over all they have seen)
+    ).bind(sessionId, npcId, last ? last.gameDay : 0, BOOK.memoriesIn),
   ])).map((r) => r.results);
   const events = eventRows.map((r) => ({ id: r.id, text: r.text, place: r.place, weight: r.weight, far: r.far === 1, gameDay: r.game_day }));
   const story = storyRows.map((r) => ({ id: r.id, title: r.title, knows: r.knows, gameDay: r.game_day }));
@@ -405,7 +407,7 @@ async function writePage(env, { npc, keeper, sessionId, npcId, today, nameOf, st
     messages: [{
       role: 'user',
       content: buildPageContent({
-        keeper, today, events: pickEvents(events), story, standing, nameOf, earlier: mine.map((p) => p.title),
+        keeper, today, events: pickEvents(events), story, view, nameOf, earlier: mine.map((p) => p.title),
         memories: memoryRows.map((m) => ({ about: m.about, mood: m.mood || 'calm', note: m.note, gameDay: m.game_day })),
       }),
     }],

@@ -68,11 +68,14 @@ const TALK = {
 
 // The lines for a thought or a talk. who: the name this villager uses; id: who it is.
 // here: they stand in sight right now; crowd: how many other villagers are close by; acts: the game can show deeds.
-export function reputeLines(standing, { who, id, here = false, crowd = 0, acts = false, talk = false }) {
+// (once the thing has outlawed them, nobody says any longer that they must answer at the thing)
+const OUTLAWED = (who) => `The thing has outlawed ${who}: nobody owes them roof, food or greeting. People speak of them with anger, and nobody wants to be seen doing them a kindness.`;
+
+export function reputeLines(standing, { who, id, here = false, crowd = 0, acts = false, talk = false, outlawed = false }) {
   if (!standing) return [];
   const god = isGod(id);
   const lines = [
-    `How ${who} stands in the village: ${TALK[standing.word](who)}`,
+    `How ${who} stands in the village: ${outlawed && standing.word === 'hated' ? OUTLAWED(who) : TALK[standing.word](who)}`,
     'That is the talk, and you have heard it like everybody else. What you have seen with your own eyes, and what you hold true yourself, weighs more with you than talk.',
   ];
   const bad = standing.word === 'hated' || standing.word === 'ill';
