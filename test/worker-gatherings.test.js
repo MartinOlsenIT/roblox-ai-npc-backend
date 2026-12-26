@@ -69,25 +69,25 @@ beforeEach(async () => {
 
 const rows = async (sql, ...args) => (await db.prepare(sql).bind(...args).all()).results;
 
-test('a burial: the village is called to the grave, and those who came remember it', async () => {
+test('a burial: the village is called together, and those who came remember it', async () => {
   assert.equal((await think('villager_Ketil')).body.gathering, null);
   await post('/npc/gone', { ...me, npcId: 'villager_Gorm', gameDay: 3 });
   let r = await think('villager_Ketil');
   assert.deepEqual({ kind: r.body.gathering.kind, about: r.body.gathering.about }, { kind: 'burial', about: 'villager_Gorm' });
   const id = r.body.gathering.id;
-  assert.match(prompt(), /Gorm is in the ground, and people are gathering at the grave/);
+  assert.match(prompt(), /Gorm is in the ground, and people are gathering to see them off/);
   // Another villager's thought gets the same one, not a second.
   r = await think('villager_Aud', { gathering: true });
   assert.equal(r.body.gathering.id, id);
-  assert.match(prompt(), /You stand at the grave of Gorm with the others/);
+  assert.match(prompt(), /You stand with the others to see Gorm off/);
   assert.equal((await think('villager_Aud', { gathering: 'yes' })).status, 400);
   // The game says who came. Somebody who is not a villager of this world does not count.
   const over = await post('/world/gathering', { ...me, id, gameDay: 3, present: ['villager_Ketil', 'villager_Aud', 'villager_Nobody'] });
   assert.deepEqual(over.body, { ok: true, kind: 'burial', about: 'villager_Gorm', present: 2, verdict: null, against: 0, for: 0 });
   const kept = await rows("SELECT npc_id, mood, note FROM memories WHERE event_type = 'gathering' ORDER BY npc_id");
   assert.deepEqual(kept.map((m) => m.npc_id), ['villager_Aud', 'villager_Ketil']);
-  assert.match(kept[0].note, /I stood at the grave of Gorm/);
-  assert.equal((await rows("SELECT text FROM happenings"))[0].text, 'Gorm was laid in the ground, and the village stood at the grave.');
+  assert.match(kept[0].note, /I stood with the others when Gorm was seen off/);
+  assert.equal((await rows("SELECT text FROM happenings"))[0].text, 'Gorm was laid in the ground, and the village came together to see them off.');
   // Told twice it changes nothing, and nobody is buried twice.
   assert.equal((await post('/world/gathering', { ...me, id, gameDay: 3, present: ['villager_Tove'] })).body.again, true);
   assert.equal((await rows("SELECT 1 FROM memories WHERE event_type = 'gathering'")).length, 2);

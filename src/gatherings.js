@@ -74,9 +74,9 @@ export function gatherLines(g, { who, there, today }) {
     }
     if (g.kind === 'burial') {
       return there ? [
-        `You stand at the grave of ${who} with the others. People are quiet. One or two say a word about the dead, what they were like, what is owed them; ` +
-        'somebody may call on the gods for them. You say what one like you would say at a grave, or you say nothing and stand there.', '',
-      ] : [`${who} is in the ground, and people are gathering at the grave to see them off.`, ''];
+        `You stand with the others to see ${who} off, who is dead and in the ground. People are quiet. One or two say a word about the dead, what they were like, what is owed them; ` +
+        'somebody may call on the gods for them. You say what one like you would say over the dead, or you say nothing and stand there.', '',
+      ] : [`${who} is in the ground, and people are gathering to see them off.`, ''];
     }
     return there ? [
       `You are at a feast the village is holding in honour of ${who}. There is ale and food, and people are loud and glad. ` +
@@ -98,7 +98,7 @@ export function gatherLines(g, { who, there, today }) {
 
 // What each one who was there keeps of it: { mood, importance, note } for a memory about the one it was held for.
 export function gatherMemory(g, { who, verdict, stance }) {
-  if (g.kind === 'burial') return { mood: 'sad', importance: 6, note: `I stood at the grave of ${who} with the others when they were seen off.` };
+  if (g.kind === 'burial') return { mood: 'sad', importance: 6, note: `I stood with the others when ${who} was seen off, dead and in the ground.` };
   if (g.kind === 'feast') return { mood: 'happy', importance: 5, note: `The village held a feast in honour of ${who}, and I was there.` };
   const mine = stance === 'against' ? 'I spoke against them.' : stance === 'for' ? 'I spoke for them.' : 'I had nothing to say against them myself.';
   if (verdict === 'outlawed') return { mood: stance === 'for' ? 'sad' : stance === 'against' ? 'angry' : 'suspicious', importance: 8, note: `I was at the thing where ${who} was outlawed. ${mine}` };
@@ -109,7 +109,7 @@ export function gatherMemory(g, { who, verdict, stance }) {
 // The news of it, for those who were not there. { kind, title, text, weight } or null.
 export function gatherNews(g, { who, verdict }) {
   const Who = who.charAt(0).toUpperCase() + who.slice(1);
-  if (g.kind === 'burial') return { kind: 'death', title: `${Who} is buried`, text: `${Who} was laid in the ground, and the village stood at the grave.`, weight: 5 };
+  if (g.kind === 'burial') return { kind: 'death', title: `${Who} is buried`, text: `${Who} was laid in the ground, and the village came together to see them off.`, weight: 5 };
   if (g.kind === 'feast') return { kind: 'feast', title: `A feast for ${who}`, text: `The village held a feast in honour of ${who}.`, weight: 5 };
   if (verdict === 'outlawed') return { kind: 'uproar', title: `The thing outlaws ${who}`, text: `The thing met and outlawed ${who}: nobody owes them roof, food or greeting.`, weight: 8 };
   if (verdict === 'fined') return { kind: 'uproar', title: `The thing finds against ${who}`, text: `The thing met and told ${who} to make amends to those they wronged.`, weight: 6 };
