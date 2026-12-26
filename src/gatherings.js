@@ -21,14 +21,18 @@ export const GATHER = {
 };
 
 // What there is cause for now. gone: [{ npcId, gameDay }] (the buried); past: gatherings, newest first.
+// lastWrong: when the newest wrong was seen (ms), at: when a gathering was called (ms).
 // Returns { kind, about } or null. One at a time: the caller asks only when none is open.
-export function gatheringDue({ standing, visitor, today, gone = [], past = [] }) {
+export function gatheringDue({ standing, visitor, today, gone = [], past = [], lastWrong = null }) {
   const held = (kind, about, days) => past.some((g) => g.kind === kind && g.about === about && today - g.gameDay < days);
   const grave = gone.find((d) => today - d.gameDay <= 1 && d.gameDay <= today && !past.some((g) => g.kind === 'burial' && g.about === d.npcId));
   if (grave) return { kind: 'burial', about: grave.npcId };
   if (!standing || !visitor) return null;
   // A god is not summoned before the thing. The old men from the road are strangers like any other.
-  if (standing.word === 'hated' && !(isGuest(visitor) && visitor !== 'wanderer' && visitor !== 'rig') && !held('thing', visitor, GATHER.again.thing)) {
+  // One the thing has judged is not judged again for the same old deeds: only for a wrong done since. (The verdict itself keeps them hated.)
+  const judged = past.find((g) => g.kind === 'thing' && g.about === visitor && g.state === 'over' && g.verdict);
+  const fresh = !judged || Number(lastWrong) > Number(judged.at || 0);
+  if (standing.word === 'hated' && fresh && !(isGuest(visitor) && visitor !== 'wanderer' && visitor !== 'rig') && !held('thing', visitor, GATHER.again.thing)) {
     return { kind: 'thing', about: visitor };
   }
   if (standing.word === 'loved' && !held('feast', visitor, GATHER.again.feast)) return { kind: 'feast', about: visitor };
@@ -129,4 +133,4 @@ export function validateGatheringRequest(body) {
   return { ok: true, value: { sessionId, playerId, id, gameDay, present: [...new Set(present)] } };
 }
 
-export const toGathering = (r) => ({ id: r.id, kind: r.kind, about: r.about, gameDay: r.game_day, state: r.state, verdict: r.verdict || '' });
+export const toGathering = (r) => ({ id: r.id, kind: r.kind, about: r.about, gameDay: r.game_day, at: r.created_at, state: r.state, verdict: r.verdict || '' });

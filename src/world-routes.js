@@ -170,10 +170,15 @@ export async function handleGone(env, body, path) {
 // ---------------------------------------------------------------------------
 
 // What a thought asks: the last gatherings of this world, and whom it has buried when.
-export function gatheringStatements(env, sessionId) {
+export function gatheringStatements(env, sessionId, visitor) {
   return [
-    env.DB.prepare('SELECT id, kind, about, game_day, state, verdict FROM gatherings WHERE session_id = ? ORDER BY id DESC LIMIT 8').bind(sessionId),
+    env.DB.prepare('SELECT id, kind, about, game_day, state, verdict, created_at FROM gatherings WHERE session_id = ? ORDER BY id DESC LIMIT 8').bind(sessionId),
     env.DB.prepare('SELECT npc_id, game_day FROM gone WHERE session_id = ? ORDER BY game_day DESC LIMIT 6').bind(sessionId),
+    // The newest wrong anybody saw the one from outside do: one who has been judged is not judged again for the same old deeds.
+    env.DB.prepare(
+      `SELECT MAX(created_at) AS at FROM memories WHERE session_id = ? AND about = ?
+       AND event_type IN ('saw_deed', 'done_to_me') AND mood IN ('angry', 'betrayed', 'afraid', 'suspicious')`,
+    ).bind(sessionId, visitor),
   ];
 }
 

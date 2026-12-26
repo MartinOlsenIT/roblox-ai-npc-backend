@@ -104,7 +104,7 @@ export async function handleThink(env, body, path, ctx) {
   // The one from outside who is here: the newcomer, or a god or an old man from the road in their place.
   const visitor = guestIn(scene) || playerId;
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, reputeRows, reputeBeliefRows, gatherRows, buriedRows] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, reputeRows, reputeBeliefRows, gatherRows, buriedRows, wrongRows] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -133,7 +133,7 @@ export async function handleThink(env, body, path, ctx) {
     env.DB.prepare('SELECT about, belief, mood, game_day FROM beliefs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     env.DB.prepare('SELECT game_day, memory_id FROM nights WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     ...reputeStatements(env, sessionId, visitor, scene.gameDay),
-    ...gatheringStatements(env, sessionId),
+    ...gatheringStatements(env, sessionId, visitor),
   ])).map((r) => r.results);
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
@@ -165,7 +165,7 @@ export async function handleThink(env, body, path, ctx) {
   if (!scene.gatherings) gathering = null;
   if (!gathering && scene.gatherings) {
     const due = gatheringDue({
-      standing, visitor, today: scene.gameDay, past,
+      standing, visitor, today: scene.gameDay, past, lastWrong: wrongRows[0] ? wrongRows[0].at : null,
       gone: buriedRows.map((r) => ({ npcId: r.npc_id, gameDay: r.game_day })),
     });
     if (due) {

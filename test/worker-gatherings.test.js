@@ -121,6 +121,12 @@ test('the thing: a hated newcomer is judged by those who stand there, each from 
   const thought = calls.filter((c) => c.tool_choice.name === 'npc_think').at(-1).messages.at(-1).content;
   assert.match(thought, /The thing met on day 3 and outlawed the newcomer\. Nobody here owes them roof, food or greeting/);
   assert.match(thought, /The thing met and outlawed the newcomer/);
+  // Days later they are still hated, but nobody is judged twice for the same old deeds: only a wrong done since calls a new thing.
+  assert.equal((await think('villager_Tove', { people: ['4242'], gameDay: 8 })).body.gathering, null);
+  await db.prepare("INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at) VALUES ('s_4242', 'villager_Tove', 'game', '4242', 'saw_deed', 'angry', 7, 'I saw it myself.', 8, ?)")
+    .bind(Date.now() + 5).run();
+  r = await think('villager_Tove', { people: ['4242'], gameDay: 8 });
+  assert.equal(r.body.gathering.kind, 'thing');
 });
 
 test('a gathering nobody held is let go, and the rules', async () => {
@@ -132,6 +138,9 @@ test('a gathering nobody held is let go, and the rules', async () => {
 
   const hated = { word: 'hated' };
   assert.deepEqual(gatheringDue({ standing: hated, visitor: '4242', today: 3 }), { kind: 'thing', about: '4242' });
+  const judged = [{ kind: 'thing', about: '4242', gameDay: 3, at: 1000, state: 'over', verdict: 'fined' }];
+  assert.equal(gatheringDue({ standing: hated, visitor: '4242', today: 9, past: judged, lastWrong: 900 }), null);
+  assert.deepEqual(gatheringDue({ standing: hated, visitor: '4242', today: 9, past: judged, lastWrong: 1100 }), { kind: 'thing', about: '4242' });
   assert.equal(gatheringDue({ standing: hated, visitor: 'thor', today: 3 }), null);
   assert.equal(gatheringDue({ standing: hated, visitor: '4242', today: 4, past: [{ kind: 'thing', about: '4242', gameDay: 3 }] }), null);
   assert.deepEqual(gatheringDue({ standing: { word: 'loved' }, visitor: 'thor', today: 3 }), { kind: 'feast', about: 'thor' });
