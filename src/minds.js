@@ -148,9 +148,11 @@ export function validateThinkRequest(body) {
     }
     if (s.whom !== undefined && !validateId(s.whom)) return fail('bad sight');
     for (const key of ['deed', 'how', 'power']) if (s[key] !== undefined && !validateId(s[key])) return fail('bad sight');
+    // "dear": the game knows that the one it was done to is this villager's kin or friend.
+    if (s.dear !== undefined && typeof s.dear !== 'boolean') return fail('bad sight');
     // A deed or a power this backend has no words for is left out, not refused:
     // a newer game must not make the villagers fall silent.
-    const sight = { what: s.what, who: s.who || null, deed: s.deed, whom: s.what === 'was_done' ? null : s.whom || null, how: s.how || null, power: s.power || null };
+    const sight = { what: s.what, who: s.who || null, deed: s.deed, whom: s.what === 'was_done' ? null : s.whom || null, how: s.how || null, power: s.power || null, dear: s.what === 'saw_deed' && s.dear === true };
     if (deedOf(sight)) seen.push(sight);
   }
   if (scene.eyes !== undefined && typeof scene.eyes !== 'boolean') return fail('bad eyes');
@@ -290,9 +292,11 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
     // What they may do to each other of their own accord. Rare, and never without a reason of their own.
     ...(scene.acts && inSight.length ? [
       'You can also DO something to one who is close by (act, with a deed): insult, mock, shove, threaten, spit_on, throw_at; or help, give, feed, ' +
-      'comfort, embrace, kiss. Only when what you remember, what you feel for them, or what just happened gives YOU a real reason: a grudge, a debt, ' +
-      'love, grief, drink, a wrong done to you or yours. Most moments nobody does anything of the kind, and a kind deed is far more common than a ' +
-      'shameful one. Everybody who sees it will remember it, and the one it is done to most of all.',
+      'comfort, embrace, kiss. An act carries your words with it (say), so you lose nothing by doing instead of only talking: people here answer a ' +
+      'wrong with their hands as often as with their mouths, and they hold their own close. When what you remember, what you feel for them, or what ' +
+      'just happened gives YOU a real reason (a grudge, a debt, love, grief, drink, a wrong done to you or yours), an act is the natural step and ' +
+      'talk alone is the weaker one. Without such a reason nobody does anything of the kind, and a kind deed is far more common than a shameful one. ' +
+      'Everybody who sees it will remember it, and the one it is done to most of all.',
     ] : []),
     // A god among them, in plain sight.
     ...(god ? [
@@ -377,6 +381,24 @@ export function npcThinkTool() {
 function deedTemper(sight, god) {
   const deed = sight ? deedOf(sight) : null;
   if (!deed) return [];
+  // It was done to their wife, their son, their friend: that is another thing than seeing it done to somebody.
+  if (sight.dear && deed.kind === 'horror') {
+    return [
+      'It was done to one of YOUR OWN. You do not run and you do not kneel. Grief and rage come before fear: you go to the one who lies there, or you ' +
+      `go at the one who did it (attack)${god ? ', a god or not, though it is hopeless' : ''}, or you stand struck dumb and cry their name. ` +
+      'Nothing else is in your head, and you will not forget who did it.',
+    ];
+  }
+  if (sight.dear && deed.kind === 'outrage') {
+    return [
+      'It was done to one of YOUR OWN, and so it was done to you. You do not only scold: you step between, and you pay it back with your hands ' +
+      '(act: shove or threaten the one who did it; the hot-tempered attack), or you go to your own and see to them (act: comfort). ' +
+      'One with no tie to them may stand and mutter. You can not.',
+    ];
+  }
+  if (sight.dear && deed.kind === 'kindness') {
+    return ['It was a kindness to one of your own, and you take it as one to yourself: you are glad of it, and you will remember who did it.'];
+  }
   if (deed.kind === 'horror') {
     return [
       'Somebody was just killed or badly hurt before your eyes. Fear comes before awe: most people get away from it (flee, or go_home and bar the door), ' +

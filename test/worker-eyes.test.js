@@ -299,3 +299,20 @@ test('kin, friends and grudges are reasons of their own, and what one remembers 
   await think({ npcId: 'villager_Aud' }, { people: ['villager_Ketil'] });
   assert.equal(/Your family, friends and grudges/.test(JSON.stringify(calls.at(-1).system)), false);
 });
+
+test('what is done to one of their own is another thing than what is done to somebody', async () => {
+  await post('/npc/register', villager('Ketil', { job: 'smith', family: 'Aud is your wife.' }));
+  const shove = { what: 'saw_deed', who: '4242', deed: 'shove', whom: 'villager_Aud' };
+  await think({}, { acts: true, sights: [{ ...shove, dear: true }] });
+  assert.match(prompt(), /shoved Aud[^\n]*\. Aud is one of your own\./);
+  assert.match(prompt(), /It was done to one of YOUR OWN, and so it was done to you/);
+  assert.match(prompt(), /An act carries your words with it/);
+  const kept = await db.prepare("SELECT note, importance FROM memories WHERE npc_id = 'villager_Ketil' AND event_type = 'saw_deed'").first();
+  assert.match(kept.note, /and that is one of my own/);
+  // Without the mark it is the old line, and a killing of one's own is grief, not flight.
+  await think({ npcId: 'villager_Aud' }, { people: ['villager_Ketil'], sights: [shove] });
+  assert.equal(/one of YOUR OWN|one of your own\./.test(prompt()), false);
+  await think({}, { sights: [{ what: 'saw_deed', who: 'thor', deed: 'kill', how: 'lightning', whom: 'villager_Aud', dear: true }] });
+  assert.match(prompt(), /You do not run and you do not kneel\. Grief and rage come before fear/);
+  assert.equal((await think({}, { sights: [{ ...shove, dear: 'yes' }] })).status, 400);
+});

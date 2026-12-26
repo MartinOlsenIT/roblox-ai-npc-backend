@@ -144,7 +144,8 @@ export function deedLine(s, nameOf) {
   if (!d) return '';
   const who = s.who ? clean(nameOf(s.who)) : 'Somebody';
   if (s.what === 'was_done') return `It was done to YOU, just now: ${told(d, who, 'you')}.`;
-  return `You saw it with your own eyes, just now: ${told(d, who, s.whom ? clean(nameOf(s.whom)) : '')}.`;
+  const own = s.dear && s.whom ? ` ${clean(nameOf(s.whom))} is one of your own.` : '';
+  return `You saw it with your own eyes, just now: ${told(d, who, s.whom ? clean(nameOf(s.whom)) : '')}.${own}`;
 }
 
 // What stays with them for good. Names are written out as they are known now.
@@ -158,13 +159,13 @@ export function deedMemory(s, nameOf) {
   const mine = s.what === 'was_done';
   const said = mine
     ? `It was done to me: ${told(d, who, 'me')}`
-    : `I saw it myself: ${told(d, who, s.whom ? clean(nameOf(s.whom)) : '')}`;
+    : `I saw it myself: ${told(d, who, s.whom ? clean(nameOf(s.whom)) : '')}${s.dear ? ', and that is one of my own' : ''}`;
   return {
     about: s.who || s.whom || 'someone',
     eventType: mine ? 'done_to_me' : 'saw_deed',
     mood: MOOD_OF[d.kind],
     // What is done to oneself weighs more than what one only saw.
-    importance: Math.min(10, d.weight + (mine ? 1 : 0)),
+    importance: Math.min(10, d.weight + (mine || s.dear ? 1 : 0)),
     note: `${said}.`,
   };
 }
