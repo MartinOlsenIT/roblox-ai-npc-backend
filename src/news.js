@@ -147,7 +147,9 @@ export function worldLines({ news = [], story = [], today, npcId = '', talk = fa
       talk
         ? 'News that is on everybody\'s lips right now:'
         : 'News you have heard, as the whole village has. It is on your mind as much as it would be on the mind of ' +
-          'one like you; people speak of it, fear it or shrug at it, each in their own way:',
+          'one like you; people speak of it, fear it or shrug at it, each in their own way. News is old by the second telling: ' +
+          'once you have thought or spoken of a piece of it, you leave it be unless something new has happened in it. Most of your day is your own ' +
+          'work, your own people and your own troubles:',
       '<news>', ...loud.map((n) => newsLine(n, today)), '</news>', '',
     );
   }

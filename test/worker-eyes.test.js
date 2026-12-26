@@ -283,3 +283,19 @@ test('a villager can do a deed to one close by, in a game that can show it, and 
   assert.deepEqual(old.body.steps.map((s) => s.do), ['watch']);
   assert.equal((await think({}, { acts: 'yes' })).status, 400);
 });
+
+test('kin, friends and grudges are reasons of their own, and what one remembers of those close by comes to mind', async () => {
+  await post('/npc/register', villager('Ketil', { job: 'smith', family: 'Helga the baker is your wife.', grudges: 'Leif hangs about your daughter.' }));
+  for (let i = 0; i < 9; i++) await post('/npc/event', { ...me, npcId: 'villager_Ketil', eventType: 'helped_by', about: '4242', gameDay: 3 });
+  await db.prepare("INSERT INTO memories (session_id, npc_id, about, event_type, mood, importance, note, game_day, created_at, source) VALUES ('s_4242', 'villager_Ketil', 'villager_Aud', 'done_to_me', 'angry', 3, 'It was done to me: Aud shoved me aside.', 1, 1, 'game')").run();
+  await think();
+  const system = JSON.stringify(calls.at(-1).system);
+  assert.match(system, /- family: Helga the baker is your wife\./);
+  assert.match(system, /Your family, friends and grudges above are your own life/);
+  // A small old memory about the one who stands there wins over newer ones about somebody who does not.
+  assert.match(prompt(), /Aud shoved me aside/);
+  assert.match(prompt(), /News is old by the second telling|What just happened/);
+  // One with no such lines is told nothing about them.
+  await think({ npcId: 'villager_Aud' }, { people: ['villager_Ketil'] });
+  assert.equal(/Your family, friends and grudges/.test(JSON.stringify(calls.at(-1).system)), false);
+});

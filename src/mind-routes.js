@@ -155,7 +155,7 @@ export async function handleThink(env, body, path) {
         playerId,
         people,
         names,
-        memories: pickMemories(allMemories, { aboutId: visitor, today: scene.gameDay, limit: MEMORIES_IN_A_THOUGHT }),
+        memories: pickMemories(allMemories, { aboutId: visitor, today: scene.gameDay, limit: MEMORIES_IN_A_THOUGHT, nearIds: [...scene.people, ...(scene.sees || [])] }),
         made: madeOf(JSON.parse(npc.core)),
         told: toldRows.reverse(),
         mind: mind[0] || null,

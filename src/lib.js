@@ -354,10 +354,11 @@ export function sanitizeMemory(input) {
 // memories about the person talking get a boost, and old ones slowly sink.
 // ---------------------------------------------------------------------------
 
-export function pickMemories(memories, { aboutId, today, limit }) {
+// "nearIds" are the others who stand close by: what one remembers about them comes to mind when one sees them.
+export function pickMemories(memories, { aboutId, today, limit, nearIds = [] }) {
   const score = (m) => {
     const age = Math.min(30, Math.max(0, today - m.gameDay));
-    return m.importance * 10 + (m.about === aboutId ? 25 : 0) - age;
+    return m.importance * 10 + (m.about === aboutId ? 25 : nearIds.includes(m.about) ? 15 : 0) - age;
   };
   return [...memories].sort((a, b) => score(b) - score(a)).slice(0, limit);
 }
@@ -437,6 +438,12 @@ export function buildSystem(npc, { rating } = {}) {
     '',
     'About you:',
     coreLines || '- (nothing recorded)',
+    // Kin, friends and grudges (the game sends them as family, friends, grudges): they are reasons, not decoration.
+    ...(core.family || core.friends || core.grudges ? [
+      'Your family, friends and grudges above are your own life, and they come before any news. They colour how you greet people, whom you seek out, ' +
+      'whom you defend and whom you will not help. What is done to one of yours is done to you: you grieve, you are glad, or you want it paid back. ' +
+      'You do not recite them to people; they show in what you do and in a word here and there.',
+    ] : []),
     ...(role ? ['', role] : []),
     ...(npc.kind === 'vampire' ? ['', VAMPIRE_BOOK] : []),
   ].join('\n');
