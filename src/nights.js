@@ -92,7 +92,7 @@ export function buildNightContent({ today, memories, beliefs, whom, playerId, na
     'Those it can be about:',
     ...whom.map((id) => `- ${idFor(id)}: ${nameOf(id)}`),
     `- ${SELF}: yourself and your own life`,
-    `- ${VILLAGE}: the village and the times`,
+    `- ${VILLAGE}: the village and the times (only when what happened to YOU these days changed how you see the village as a whole; never from common talk alone)`,
     '',
     'Now settle it (npc_night). At most four beliefs, each about one of those listed. A belief is what you now hold true about them and how you ' +
     'will meet them from now on: trust, fear, love, a debt, a grudge, a wish to see it paid back, a vow. Say it as you would to yourself, plainly, ' +
