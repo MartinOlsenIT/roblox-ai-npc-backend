@@ -28,6 +28,7 @@ import {
   gatheringStatements, dropGathering, GATHER_OPEN_DAYS,
 } from './world-routes.js';
 import { gatheringDue, gatherLines, toGathering, VERDICTS } from './gatherings.js';
+import { BOOK, keeperOf, partOf, pageDue, pickEvents, buildPageContent, sanitizePage } from './book.js';
 import { worldLines, shakenByNews, villageLines, PLACES_KEPT } from './news.js';
 
 const MEMORIES_IN_A_THOUGHT = 6;
@@ -301,6 +302,18 @@ export async function handleThink(env, body, path, ctx) {
     else await night;
   }
 
+  // A keeper of the village's memory writes a page on a morning with something to tell (book.js). Not when money is short.
+  const keeper = keeperOf(JSON.parse(npc.core));
+  if (keeper && budget.pace === 1) {
+    const nameOf = namer({ playerId, names });
+    const page = writePage(env, {
+      npc, keeper, sessionId, npcId, today: scene.gameDay, nameOf,
+      standing: standing ? reputeLines(standing, { who: nameOf(visitor), id: visitor, talk: true }).slice(0, 1) : [],
+    }).catch((error) => console.error('page failed', error && error.message));
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(page);
+    else await page;
+  }
+
   return json({
     mood: thought.mood,
     thought: thought.thought,
@@ -356,6 +369,53 @@ async function sleepOn(env, { npc, sessionId, npcId, playerId, today, memories, 
          (SELECT about FROM beliefs WHERE session_id = ? AND npc_id = ? ORDER BY game_day DESC, updated_at DESC LIMIT ?)`,
     ).bind(sessionId, npcId, sessionId, npcId, NIGHT_LIMITS.kept),
   ]);
+}
+
+// A keeper writes one page of the world's book: from the game's own happenings and what they saw themselves, nothing else (book.js).
+async function writePage(env, { npc, keeper, sessionId, npcId, today, nameOf, standing }) {
+  const mine = (await env.DB.prepare(
+    "SELECT title, game_day, upto, story_upto FROM pages WHERE session_id = ? AND npc_id = ? AND text != '' ORDER BY id DESC LIMIT ?",
+  ).bind(sessionId, npcId, BOOK.earlier).all()).results;
+  const last = mine[0] ? { gameDay: mine[0].game_day, upto: mine[0].upto, storyUpto: mine[0].story_upto } : null;
+  if (last && today <= last.gameDay) return;
+  const [eventRows, storyRows, memoryRows] = (await env.DB.batch([
+    env.DB.prepare('SELECT id, text, place, weight, far, game_day FROM happenings WHERE session_id = ? AND id > ? ORDER BY id DESC LIMIT 60').bind(sessionId, last ? last.upto : 0),
+    env.DB.prepare('SELECT id, title, knows, game_day FROM story WHERE session_id = ? AND id > ? ORDER BY id LIMIT 8').bind(sessionId, last ? last.storyUpto : 0),
+    env.DB.prepare(
+      `SELECT about, mood, note, game_day FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'game'
+       AND event_type IN ('saw_deed', 'done_to_me', 'gathering') AND game_day >= ? ORDER BY importance DESC, id DESC LIMIT ?`,
+    ).bind(sessionId, npcId, last ? last.gameDay : today - 3, BOOK.memoriesIn),
+  ])).map((r) => r.results);
+  const events = eventRows.map((r) => ({ id: r.id, text: r.text, place: r.place, weight: r.weight, far: r.far === 1, gameDay: r.game_day }));
+  const story = storyRows.map((r) => ({ id: r.id, title: r.title, knows: r.knows, gameDay: r.game_day }));
+  if (!pageDue({ today, last, events, story })) return;
+
+  // The page is begun first, empty, and only one thought can begin it: two thoughts in the same morning do not both pay for it.
+  const upto = Math.max(last ? last.upto : 0, ...events.map((e) => e.id));
+  const storyUpto = Math.max(last ? last.storyUpto : 0, ...story.map((s) => s.id));
+  const begun = await env.DB.prepare(
+    `INSERT INTO pages (session_id, npc_id, keeper, part, title, text, game_day, upto, story_upto, created_at)
+     SELECT ?, ?, ?, ?, '', '', ?, ?, ?, ? ${WHILE_HERE} ON CONFLICT(session_id, npc_id, game_day) DO NOTHING RETURNING id`,
+  ).bind(sessionId, npcId, keeper, partOf(keeper), today, upto, storyUpto, Date.now(), sessionId).all();
+  if (begun.results.length === 0) return;
+  const id = begun.results[0].id;
+
+  const input = await askCharacter(env, {
+    npc,
+    messages: [{
+      role: 'user',
+      content: buildPageContent({
+        keeper, today, events: pickEvents(events), story, standing, nameOf, earlier: mine.map((p) => p.title),
+        memories: memoryRows.map((m) => ({ about: m.about, mood: m.mood || 'calm', note: m.note, gameDay: m.game_day })),
+      }),
+    }],
+    tool: 'npc_page',
+    purpose: 'book',
+  });
+  const page = sanitizePage(input);
+  // (nothing usable came back: the page is torn out, and tomorrow's is written from the same days)
+  if (!page) return env.DB.prepare("DELETE FROM pages WHERE id = ? AND text = ''").bind(id).run();
+  return env.DB.prepare('UPDATE pages SET title = ?, text = ? WHERE id = ?').bind(page.title, page.text, id).run();
 }
 
 // A god gets at least one whole day and night to answer. A prayer from a day

@@ -296,6 +296,22 @@ several villagers, people dare what they would not dare alone. A feared god is b
 and `feed` may be done to a god, and nothing else. The answer to `/npc/think` carries the word as `standing`
 (or null), for the game to show.
 
+## The world's book
+
+A few villagers keep what is worth remembering (`src/book.js`). The game marks them in the sheet with
+`core.keeper`: `skald` (verses of great deeds), `chronicler` (a plain record) or `seer` (what may come of it).
+A keeper is told of the calling in every thought and talk. At a keeper's first thought of a game day with
+something to tell (a happening of weight 6 or more, or a new story checkpoint, since their last page) one extra
+call (tool `npc_page`, purpose `book` in `spend`) writes one page in their own voice. A page is written only
+from the world's happenings and story checkpoints, which are the game's own sentences, and from the keeper's
+own memories of deeds they saw, which the backend words from the game's keys; never from a talk, gossip, a
+prayer or a belief. So pages hold nothing a player typed, and they are kept when a session ends.
+
+`POST /world/book` with `{ sessionId, playerId }` returns `{ pages: [{ id, part, keeper, by, title, text, gameDay }] }`,
+oldest first; `part` is `present` or `future`, and a verse has line breaks in `text`. It is AI text: the game
+shows it through Roblox's text filter, like a spoken line. The past of the world's story is the game's own
+fixed text and is not kept here.
+
 ## When the village comes together
 
 The backend calls a gathering when there is cause (`src/gatherings.js`): a **burial** when the game has

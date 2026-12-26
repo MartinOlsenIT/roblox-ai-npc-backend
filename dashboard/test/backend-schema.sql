@@ -233,3 +233,24 @@ CREATE TABLE IF NOT EXISTS gatherings (
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS gatherings_by_world ON gatherings (session_id, id);
+
+-- The world's book: the pages its keepers write (a skald's verse, a chronicler's
+-- entry, a seer's foretelling), one a game day each at most. Written only from
+-- the game's own sentences and deeds, never from a talk, so they are kept
+-- between sessions. A row with an empty text is a page that was begun and not
+-- finished; it is never shown.
+CREATE TABLE IF NOT EXISTS pages (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,           -- who wrote it
+  keeper      TEXT NOT NULL,           -- 'skald', 'chronicler' or 'seer'
+  part        TEXT NOT NULL,           -- 'present' or 'future'
+  title       TEXT NOT NULL,
+  text        TEXT NOT NULL,
+  game_day    INTEGER NOT NULL,
+  upto        INTEGER NOT NULL DEFAULT 0, -- the newest happening it was written from
+  story_upto  INTEGER NOT NULL DEFAULT 0, -- the newest story checkpoint it was written from
+  created_at  INTEGER NOT NULL,
+  UNIQUE (session_id, npc_id, game_day)
+);
+CREATE INDEX IF NOT EXISTS pages_by_world ON pages (session_id, id);

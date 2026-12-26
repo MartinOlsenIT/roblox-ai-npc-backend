@@ -13,6 +13,7 @@
 import { json, badRequest, logSecurity, takeAllowance } from './common.js';
 import { madeOf, namer } from './lib.js';
 import { GATHER, validateGatheringRequest, toGathering, stanceOf, verdictOf, gatherMemory, gatherNews } from './gatherings.js';
+import { BOOK, toPage } from './book.js';
 import { NEWS_LIMITS, validateNewsRequest, validateStoryRequest, validateHistoryRequest, validateGoneRequest } from './news.js';
 
 // The two questions a thought or a talk asks about the world.
@@ -142,6 +143,27 @@ export async function handleHistory(env, body, path) {
     })),
     story: story.map((r) => ({ checkpoint: r.checkpoint, title: r.title, gameDay: r.game_day })),
   });
+}
+
+// ---------------------------------------------------------------------------
+// POST /world/book   { sessionId, playerId }
+// The pages the keepers of this world have written, oldest first: the present
+// (verses and entries) and the future (foretellings). AI text: the game shows
+// it through Roblox's text filter, like any spoken line. No AI call here.
+export async function handleBook(env, body, path) {
+  const checked = validateHistoryRequest(body);
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  const { sessionId, playerId } = checked.value;
+
+  const refused = await ownWorld(env, path, sessionId, playerId);
+  if (refused) return refused;
+
+  const rows = await env.DB.prepare(
+    `SELECT p.id, p.part, p.keeper, p.title, p.text, p.game_day, n.name FROM pages p
+     LEFT JOIN npcs n ON n.session_id = p.session_id AND n.npc_id = p.npc_id
+     WHERE p.session_id = ? AND p.text != '' ORDER BY p.id DESC LIMIT ?`,
+  ).bind(sessionId, BOOK.pagesOut).all();
+  return json({ pages: rows.results.map(toPage).reverse() });
 }
 
 // ---------------------------------------------------------------------------

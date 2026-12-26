@@ -89,6 +89,10 @@ before(async () => {
     db.prepare("INSERT INTO gone (session_id, npc_id, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 3, ?)").bind(now),
     db.prepare("INSERT INTO happenings (session_id, kind, title, text, place, weight, far, game_day, created_at) VALUES ('s_1234567890', 'death', 'Aud is buried', ?, 'the_square', 5, 0, 3, ?)")
       .bind(`Aud was laid in the ground ${EVIL}`, now),
+    db.prepare("INSERT INTO pages (session_id, npc_id, keeper, part, title, text, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 'skald', 'present', 'The Stranger at the Well', ?, 3, ?)")
+      .bind(`Blood on the well-stones,\nthe stranger struck. ${EVIL}`, now),
+    db.prepare("INSERT INTO pages (session_id, npc_id, keeper, part, title, text, game_day, created_at) VALUES ('s_1234567890', 'villager_Lucia', 'seer', 'future', '', '', 4, ?)").bind(now),
+    db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'book', 23, 700),
   ]);
 });
 
@@ -247,10 +251,16 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(body, /død og gravlagd, dag 3/);
   assert.match(body, /Det som har hendt i verda \(1\)/);
   assert.match(body, /Aud was laid in the ground &lt;script&gt;/);
+  // The world's book: the finished pages, with who wrote them; a page that was only begun is not shown.
+  assert.match(body, /Verdsboka: det forteljarane har skrive \(1\)/);
+  assert.match(body, /Aud <span class="dim">\(skald\)<\/span>/);
+  assert.match(body, /Blood on the well-stones,\nthe stranger struck\. &lt;script&gt;/);
   assert.ok(!body.includes('<script>alert'));
   const overview = await (await get('/', { cookie: await cookie() })).text();
   assert.match(overview, /Natt \(det dei kjem til å tru\)/);
   assert.match(overview, /<td>31<\/td>/);
+  assert.match(overview, /<th>Verdsboka<\/th>/);
+  assert.match(overview, /<td>23<\/td>/);
 });
 
 // (Only where the backend's code lies beside the dashboard, as in the repository: a copy of the dashboard folder alone skips it.)

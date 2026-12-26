@@ -9,6 +9,7 @@ import {
 } from './lib.js';
 import { MIND_LIMITS, npcThinkTool, costMicroUsd } from './minds.js';
 import { nightTool } from './nights.js';
+import { pageTool } from './book.js';
 
 const CLAUDE_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = 'claude-haiku-5-5';
@@ -19,10 +20,10 @@ const CLAUDE_TIMEOUT_MS = 15000;
 // written costs money, so the limit is set where no honest answer reaches it.
 const ROOM_FOR_ANSWER = 1000;
 
-// Every call sends the same four tools and forces the one it wants. Claude
+// Every call sends the same five tools and forces the one it wants. Claude
 // keeps the tools and the world book together in its short-lived copy, so a
 // different list for each kind of call would mean paying full price three times.
-const TOOLS = [npcActTool(), memoryTool(), npcThinkTool(), nightTool()];
+const TOOLS = [npcActTool(), memoryTool(), npcThinkTool(), nightTool(), pageTool()];
 
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',

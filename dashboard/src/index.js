@@ -231,13 +231,14 @@ async function overview(env) {
     <h2>Kostnad per dag denne månaden</h2>
     ${days.size === 0 ? html`<p class="dim">Ingenting brukt enno denne månaden.</p>` : html`
     <table>
-      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>Natt (det dei kjem til å tru)</th><th>Kosta</th><th>I alt</th></tr>
+      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>Natt (det dei kjem til å tru)</th><th>Kosta</th><th>Verdsboka</th><th>Kosta</th><th>I alt</th></tr>
       ${[...days.values()].map((d) => html`<tr>
         <td>${d.day}</td>
         ${cell(d.think)}
         ${cell(d.talk)}
         ${cell(d.memory)}
         ${cell(d.night)}
+        ${cell(d.book)}
         <td>${dollars(d.total, 4)}</td>
       </tr>`)}
     </table>`}
@@ -282,6 +283,7 @@ async function securityPage(env, url) {
   return page('Tryggleikslogg', body);
 }
 
+const KEEPER_WORDS = { skald: 'skald', chronicler: 'krønikeskrivar', seer: 'spåkone' };
 const GATHER_WORDS = { thing: 'ting', burial: 'gravferd', feast: 'gilde' };
 const VERDICT_WORDS = { outlawed: 'fredlaus', fined: 'bot', cleared: 'frikjend' };
 const NOT_PEOPLE = ['self', 'village', 'nobody', 'player', ''];
@@ -309,7 +311,7 @@ async function sessionPage(env, sessionId) {
 
   // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
   const none = () => ({ results: [] });
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -329,6 +331,7 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare('SELECT id, kind, about, game_day, state, verdict, present FROM gatherings WHERE session_id = ? ORDER BY id DESC LIMIT 100').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT npc_id, game_day FROM gone WHERE session_id = ?').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT kind, title, text, place, weight, far, game_day FROM happenings WHERE session_id = ? ORDER BY id DESC LIMIT 60').bind(sessionId).all().catch(none),
+    env.DB.prepare("SELECT npc_id, keeper, part, title, text, game_day FROM pages WHERE session_id = ? AND text != '' ORDER BY id DESC LIMIT 200").bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
 
@@ -464,6 +467,17 @@ async function sessionPage(env, sessionId) {
         <td>${g.state === 'called' ? html`<span class="tag game">kalla saman</span>` : g.present > 0 ? html`<span class="tag">halden</span>` : html`<span class="dim">ikkje halden</span>`}</td>
         <td>${g.verdict ? html`<span class="tag">${VERDICT_WORDS[g.verdict] || g.verdict}</span>` : ''}</td>
         <td>${g.present}</td>
+      </tr>`)}
+    </table>` : ''}
+    ${pages.results.length > 0 ? html`<h2>Verdsboka: det forteljarane har skrive (${pages.results.length})</h2>
+    <table>
+      <tr><th>Dag</th><th>Skrive av</th><th>Del</th><th>Tittel</th><th>Sida</th></tr>
+      ${pages.results.map((p) => html`<tr>
+        <td>${p.game_day}</td>
+        <td>${whoIs(p.npc_id)} <span class="dim">(${KEEPER_WORDS[p.keeper] || p.keeper})</span></td>
+        <td>${p.part === 'future' ? 'framtid' : 'notid'}</td>
+        <td>${p.title}</td>
+        <td class="text page">${p.text}</td>
       </tr>`)}
     </table>` : ''}
     ${happenings.results.length > 0 ? html`<h2>Det som har hendt i verda (${happenings.results.length})</h2>

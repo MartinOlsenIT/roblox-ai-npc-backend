@@ -446,6 +446,7 @@ export function buildSystem(npc, { rating } = {}) {
       'you bear a grudge, never for your own because of what somebody else did to them. ' +
       'You do not recite them to people; they show in what you do and in a word here and there.',
     ] : []),
+    ...(Object.hasOwn(CALLINGS, core.keeper) ? [CALLINGS[core.keeper]] : []),
     ...(role ? ['', role] : []),
     ...(npc.kind === 'vampire' ? ['', VAMPIRE_BOOK] : []),
   ].join('\n');
@@ -458,6 +459,17 @@ export function buildSystem(npc, { rating } = {}) {
 
 // Angle brackets are the walls between what the game says and what somebody
 // typed or an AI wrote. Nothing that goes inside a wall may hold one.
+// The keepers of the village's memory (book.js): what each is told about their calling, in every thought and talk.
+// The game marks one in the sheet as core.keeper.
+export const CALLINGS = {
+  skald: 'You are the skald here: you make verses of what is worth remembering and say them by the fire, and people come to you for the old tales. ' +
+    'You weigh what happens by whether it will make a song. Asked for a tale or a verse, you give one, short, in your own words.',
+  chronicler: 'You keep the record of this village: you write down its days, its dead and its judgments, plainly, as you were taught. ' +
+    'You notice dates, names and who was there, and you dislike loose talk. Asked what has happened here, you answer like one who wrote it down.',
+  seer: 'You see what may come, and people come to you for it. You read signs in what happens. You speak of what may come in hints and images, ' +
+    'never as a certain thing, and never of what you cannot know.',
+};
+
 export const noTags = (text) => String(text === null || text === undefined ? '' : text).replace(/[<>]/g, '');
 
 // Memories as plain sentences. "{who}" is filled in. An empty one means that
