@@ -7,7 +7,6 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { standingOf } from '../src/repute.js';
-import { standingOf as backendStandingOf } from '../../src/repute.js';
 
 const PASSWORD = 'correct-horse-battery-staple-123';
 const BASE = 'https://dash.test';
@@ -254,7 +253,11 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(overview, /<td>31<\/td>/);
 });
 
-test('the dashboard reckons the village\'s view the way the backend does', () => {
+// (Only where the backend's code lies beside the dashboard, as in the repository: a copy of the dashboard folder alone skips it.)
+const backendRepute = await import('../../src/repute.js').catch(() => null);
+
+test('the dashboard reckons the village\'s view the way the backend does', { skip: backendRepute ? false : 'the backend is not beside this folder' }, () => {
+  const backendStandingOf = backendRepute.standingOf;
   const moods = ['grateful', 'happy', 'loyal', 'afraid', 'angry', 'betrayed', 'suspicious', 'calm'];
   let seed = 7;
   const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
