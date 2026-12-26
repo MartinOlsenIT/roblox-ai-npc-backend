@@ -1,0 +1,208 @@
+// What a talk leads to (2026-12-27). Pure logic: no network and no database here.
+//
+// Until now a talk was words. A villager could say "I will wait for you by the boathouse" and stay where they stood,
+// because the answer carried one action from a short list and the game acted on two of them. Now the answer carries a
+// plan, in the same shape as the plan of a thought (minds.js): up to three steps that the game does at once, for
+// everybody to see. Besides the steps of an ordinary day there are four that only a talk can lead to: follow the one
+// spoken with, wait for them at a place, lead them to a place, fetch somebody.
+//
+// What was agreed is kept as an errand until the game says how it went: done, broken, or (for one who waited) that the
+// other never came. The villager remembers that in the backend's own words, and thinks of the errand while it lasts.
+//
+// A game that can do this says so (scene.plan). An older game gets the old answer and the old tool.
+
+import { validateId, isInt, isPlainObject, speechOnly, noTags, isGuest, presenceOf, SAFETY_MESSAGE } from './lib.js';
+import { STEPS, TALK_STEPS, ACTS, NEWCOMER, MIND_LIMITS, cleanSteps } from './minds.js';
+
+export const ERRAND = {
+  folkMax: 60,           // the living villagers the game may name in one talk
+  freshMs: 30 * 60_000,  // an errand nobody has reported on is forgotten by the thoughts after this long
+  shown: 40,             // on the owner's page
+};
+
+// How the game may say an errand ended.
+export const ERRAND_STATES = ['done', 'broken', 'stood_up'];
+
+// What the villager can answer besides the plan itself.
+export const REPLY_ACTIONS = ['none', 'refuse', 'safety_break'];
+
+// The scene of a talk, from a game that can carry out a plan. null: the scene is wrong. undefined fields stay out.
+export function readPlanScene(scene) {
+  if (scene.plan === undefined) return { plan: false, places: [], people: [], folk: null, acts: false, eyes: false };
+  if (typeof scene.plan !== 'boolean') return null;
+  const list = (value, max) => (Array.isArray(value) && value.length <= max && value.every(validateId) ? [...new Set(value)] : null);
+  const places = scene.places === undefined ? [] : list(scene.places, MIND_LIMITS.listMax);
+  const people = scene.people === undefined ? [] : list(scene.people, MIND_LIMITS.listMax);
+  const folk = scene.folk === undefined ? null : list(scene.folk, ERRAND.folkMax);
+  if (!places || !people || (scene.folk !== undefined && !folk)) return null;
+  if (scene.acts !== undefined && typeof scene.acts !== 'boolean') return null;
+  return { plan: scene.plan, places, people, folk, acts: scene.acts === true, eyes: true };
+}
+
+export function npcReplyTool() {
+  const text = (description) => ({ type: 'string', description });
+  return {
+    name: 'npc_reply',
+    description: 'Say one short line in character, and say what you then do because of this talk.',
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: {
+        say: text('What you say out loud. One or two short sentences.'),
+        action: { type: 'string', enum: REPLY_ACTIONS, description: 'refuse: you will not do what was asked of you. Otherwise none.' },
+        then: {
+          type: 'array',
+          description: 'What you now do because of what was said, in order: no steps if you only stand and talk on, at most three. It is done at once, where all can see.',
+          items: {
+            type: 'object',
+            properties: {
+              do: {
+                type: 'string',
+                enum: [...TALK_STEPS, ...STEPS.filter((s) => s !== 'watch')],
+                description: 'follow: walk with the one you speak with until they send you off. wait: go to the place in "at" (or stay "here") and stay until they come. ' +
+                  'lead: walk ahead of them to the place in "at" and show the way. fetch: go and bring back the villager in "with". ' +
+                  'talk_to: go to the villager in "with" and say the words in "say" to them (carrying word). stroll: go to the place in "at". ' +
+                  'work, rest, go_home, hide: leave this talk for that. kneel: go down on your knees where you stand. flee: run from them. ' +
+                  'attack: go at the one in "with" with your fists. act: do the deed in "deed" to the one in "with".',
+              },
+              at: text('One of the places you can go to, or "here".'),
+              with: text('The id of the person the step is about, from the lists you are given. Otherwise "nobody".'),
+              say: text('For talk_to, fetch, attack and act: words you speak aloud as you do it, one short sentence under 140 characters. Otherwise "".'),
+              reply: text('For talk_to: what the villager answers, in their own manner, under 140 characters. Otherwise "".'),
+              about: text('For talk_to: the id of the person your words are about, or "nobody".'),
+              deed: { type: 'string', enum: ['none', ...ACTS], description: 'For act: what you do to them. Otherwise "none".' },
+            },
+            required: ['do', 'at', 'with', 'say', 'reply', 'about', 'deed'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['say', 'action', 'then'],
+      additionalProperties: false,
+    },
+  };
+}
+
+const placeWord = (id) => (id === 'home' ? 'home' : `the ${noTags(String(id)).replace(/^the_/, '').replace(/_/g, ' ')}`);
+
+// What stands in the talk in place of the old "Allowed targets" line.
+// who: the id of the one spoken with. folk: [{id, name}] the villagers one can name in a step.
+export function planLines({ scene, playerId, who, folk = [] }) {
+  const idFor = (id) => (id === playerId ? NEWCOMER : id);
+  const near = scene.people.filter((id) => id !== who).map((id) => {
+    if (id === playerId) return `${NEWCOMER} (the newcomer)`;
+    if (isGuest(id)) return `${id} (${presenceOf(id)})`;
+    const p = folk.find((x) => x.id === id);
+    return p ? `${id} (${noTags(p.name)})` : null;
+  }).filter(Boolean);
+  const far = folk.filter((p) => !scene.people.includes(p.id)).slice(0, 40).map((p) => `${p.id} (${noTags(p.name)})`);
+  return [
+    `Places you can go to: ${scene.places.join(', ') || '(none)'}`,
+    `The one you are speaking with has the id "${idFor(who)}".`,
+    `Others standing close by: ${near.join(', ') || '(nobody)'}`,
+    ...(far.length ? [`Villagers elsewhere, whom you can fetch or carry word to: ${far.join(', ')}`] : []),
+    'WHAT YOU DO. Your words and your deeds are one. What you now do because of this talk goes in "then", and it is done at once.',
+    '- If you say that you go somewhere, wait, come along, show the way, fetch somebody, carry word, kneel, leave, help, give or strike, the step for it is in "then".',
+    '- If no step for it is in "then", you do not say that you do it: you say that you will not, or cannot, or that you will think on it.',
+    '- A small and harmless thing, asked by somebody you have no cause to fear, hate or mistrust, you mostly do, as people do for each other. ' +
+      'What would shame you, endanger you, cost you dear or harm another you weigh against who is asking and what you hold them to be. Nobody talks you into what you would never do.',
+    '- If you refuse, the action is "refuse" and "then" is empty, unless you walk away from them (go_home, work, flee) or answer with your hands.',
+    '- Most answers in a talk need no step at all: then "then" is empty and you stand and talk on.',
+  ];
+}
+
+// The answer of a talk with a plan, made safe.
+export function sanitizeTalk(input, { scene, playerId, who, listeners, known }) {
+  const empty = { say: '', action: 'none', target: null, then: [] };
+  if (!isPlainObject(input)) return empty;
+  const action = REPLY_ACTIONS.includes(input.action) ? input.action : 'none';
+  if (action === 'safety_break') return { ...empty, say: SAFETY_MESSAGE, action };
+  const then = cleanSteps(input.then, {
+    scene: { ...scene, sees: [], people: scene.people.includes(who) ? scene.people : [...scene.people, who] },
+    playerId, listeners, known, talk: { who },
+  });
+  return { say: speechOnly(input.say), action, target: null, then };
+}
+
+const DEED_WORDS = {
+  insult: 'insult', mock: 'mock', shove: 'shove', threaten: 'threaten', spit_on: 'spit on', throw_at: 'throw something at', help: 'help',
+  give: 'give something to', feed: 'give food to', comfort: 'comfort', embrace: 'embrace', kiss: 'kiss',
+};
+
+// One step in plain words, as in "I would ...". Only keys and names: nothing that was said.
+// asker: the one it was said to, who is "them" in these words.
+export function stepWords(step, nameOf, asker = null) {
+  const them = step.with && step.with !== asker ? nameOf(step.with) : 'them';
+  const place = step.at ? placeWord(step.at) : null;
+  switch (step.do) {
+    case 'follow': return `go with ${them}`;
+    case 'wait': return place ? `wait for ${them} at ${place}` : `wait here for ${them}`;
+    case 'lead': return `show ${them} the way to ${place}`;
+    case 'fetch': return `fetch ${them}`;
+    case 'talk_to': return `carry word to ${them}`;
+    case 'stroll': return place ? `go to ${place}` : 'walk off';
+    case 'work': return 'go back to my work';
+    case 'rest': return 'sit down and rest';
+    case 'go_home': return 'go home';
+    case 'hide': return 'hide';
+    case 'kneel': return 'kneel';
+    case 'flee': return 'run';
+    case 'attack': return `go at ${them} with my fists`;
+    case 'act': return `${DEED_WORDS[step.deed] || 'do something to'} ${them}`;
+    default: return null;
+  }
+}
+
+export const planWords = (steps, nameOf, asker = null) => steps.map((s) => stepWords(s, nameOf, asker)).filter(Boolean).join(', then ');
+
+// What is kept of a plan: keys only, so that it can outlive the talk it came from.
+export const keptSteps = (steps) => steps.map((s) => ({ do: s.do, at: s.at || null, with: s.with || null, ...(s.deed ? { deed: s.deed } : {}) }));
+
+export function readKept(text) {
+  try {
+    const steps = JSON.parse(text);
+    return Array.isArray(steps) ? steps.filter(isPlainObject) : [];
+  } catch { return []; }
+}
+
+// In a thought, while the errand lasts.
+export function errandLines(errand, nameOf) {
+  if (!errand) return [];
+  const words = planWords(errand.steps, nameOf, errand.asker);
+  if (!words) return [];
+  return [
+    `A little while ago you told ${nameOf(errand.asker)} that you would ${words}. You are about that now, and you mean to see it through: ` +
+      'your steps here are for afterwards, unless something graver has happened in front of you.',
+  ];
+}
+
+// How the villager remembers how it went. The backend's own words.
+export function errandMemory(errand, state, nameOf) {
+  const words = planWords(errand.steps, nameOf, errand.asker);
+  if (!words) return null;
+  const who = nameOf(errand.asker);
+  if (state === 'done') return { eventType: 'kept_word', mood: 'calm', importance: 4, note: `I told ${who} that I would ${words}, and I did.` };
+  if (state === 'broken') return { eventType: 'broke_word', mood: 'sad', importance: 5, note: `I told ${who} that I would ${words}, and it came to nothing.` };
+  if (state === 'stood_up') return { eventType: 'broke_word', mood: 'betrayed', importance: 6, note: `I did as I told ${who} I would (${words}), and they never came.` };
+  return null;
+}
+
+export function validateErrandReport(body) {
+  const fail = (error) => ({ ok: false, error });
+  if (!isPlainObject(body)) return fail('body must be an object');
+  const { sessionId, playerId, errandId, state, gameDay } = body;
+  if (!validateId(sessionId)) return fail('bad sessionId');
+  if (!validateId(playerId)) return fail('bad playerId');
+  if (!isInt(errandId, 1, Number.MAX_SAFE_INTEGER)) return fail('bad errandId');
+  if (!ERRAND_STATES.includes(state)) return fail('bad state');
+  if (!isInt(gameDay, 0, 10_000_000)) return fail('bad gameDay');
+  return { ok: true, value: { sessionId, playerId, errandId, state, gameDay } };
+}
+
+// What an older game understands of a plan: the one action it can still carry out.
+export function oldAction(reply) {
+  if (reply.action !== 'none') return reply.action;
+  const first = reply.then[0];
+  if (first && (first.do === 'follow' || first.do === 'flee')) return first.do;
+  return 'none';
+}

@@ -273,3 +273,17 @@ CREATE TABLE IF NOT EXISTS sagas (
   created_at  INTEGER NOT NULL,
   UNIQUE (session_id, game_day)
 );
+
+-- What a villager said in a talk that they would do, kept until the game says how it went (errands.js).
+-- "steps" holds keys only (what, where, with whom), never anything that was said.
+CREATE TABLE IF NOT EXISTS errands (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  asker       TEXT NOT NULL,           -- the one spoken with: the player's id, or a god, or an old man from the road
+  steps       TEXT NOT NULL,           -- JSON
+  state       TEXT NOT NULL,           -- open, done, broken, stood_up, dropped
+  game_day    INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS errands_by_npc ON errands (session_id, npc_id, id);

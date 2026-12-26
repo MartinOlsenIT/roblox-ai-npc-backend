@@ -285,6 +285,40 @@ async function securityPage(env, url) {
 }
 
 const KEEPER_WORDS = { skald: 'skald', chronicler: 'krønikeskrivar', seer: 'spåkone' };
+// What a villager did because of a talk (the backend's errands.js keeps the keys).
+const ERRAND_STATE_WORDS = { open: 'held på', done: 'gjort', broken: 'vart ikkje noko av', stood_up: 'venta forgjeves', dropped: 'avløyst av noko nytt' };
+const DEED_WORDS_NN = {
+  insult: 'fornærme', mock: 'håne', shove: 'dytte', threaten: 'true', spit_on: 'spytte på', throw_at: 'kaste noko på', help: 'hjelpe',
+  give: 'gje noko til', feed: 'gje mat til', comfort: 'trøyste', embrace: 'klemme', kiss: 'kysse',
+};
+const placeNn = (id) => String(id).replace(/^the_/, '').replace(/_/g, ' ');
+function errandStepNn(step, whoIs) {
+  const who = step.with ? whoIs(step.with) : '';
+  const at = step.at ? placeNn(step.at) : '';
+  switch (step.do) {
+    case 'follow': return `følgje ${who}`;
+    case 'wait': return at ? `vente på ${who} ved ${at}` : `vente her på ${who}`;
+    case 'lead': return `vise ${who} vegen til ${at}`;
+    case 'fetch': return `hente ${who}`;
+    case 'talk_to': return `gå med bod til ${who}`;
+    case 'stroll': return at ? `gå til ${at}` : 'gå sin veg';
+    case 'work': return 'gå tilbake til arbeidet';
+    case 'rest': return 'setje seg og kvile';
+    case 'go_home': return 'gå heim';
+    case 'hide': return 'gøyme seg';
+    case 'kneel': return 'knele';
+    case 'flee': return 'springe unna';
+    case 'attack': return `gå laus på ${who}`;
+    case 'act': return `${DEED_WORDS_NN[step.deed] || 'gjere noko med'} ${who}`;
+    default: return String(step.do || '');
+  }
+}
+function errandNn(text, whoIs) {
+  try {
+    const steps = JSON.parse(text);
+    return Array.isArray(steps) ? steps.filter((s) => s && typeof s === 'object').map((s) => errandStepNn(s, whoIs)).join(', så ') : '';
+  } catch { return ''; }
+}
 const GATHER_WORDS = { thing: 'ting', burial: 'gravferd', feast: 'gilde' };
 const VERDICT_WORDS = { outlawed: 'fredlaus', fined: 'bot', cleared: 'frikjend' };
 const NOT_PEOPLE = ['self', 'village', 'nobody', 'player', ''];
@@ -312,7 +346,7 @@ async function sessionPage(env, sessionId) {
 
   // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
   const none = () => ({ results: [] });
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -334,6 +368,7 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare('SELECT kind, title, text, place, weight, far, game_day FROM happenings WHERE session_id = ? ORDER BY id DESC LIMIT 60').bind(sessionId).all().catch(none),
     env.DB.prepare("SELECT npc_id, keeper, part, title, text, game_day FROM pages WHERE session_id = ? AND text != '' ORDER BY id DESC LIMIT 200").bind(sessionId).all().catch(none),
     env.DB.prepare("SELECT teller, title, origin, days, ending, game_day FROM sagas WHERE session_id = ? AND title != '' ORDER BY id DESC LIMIT 5").bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT npc_id, asker, steps, state, game_day FROM errands WHERE session_id = ? ORDER BY id DESC LIMIT 40').bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
 
@@ -471,6 +506,18 @@ async function sessionPage(env, sessionId) {
         <td>${g.present}</td>
       </tr>`)}
     </table>` : ''}
+    ${errands.results.length > 0 ? html`<h2>Det samtalane førte til (${errands.results.length})</h2>
+    <table>
+      <tr><th>Dag</th><th>Kven</th><th>Sa det til</th><th>Kva dei gjekk med på å gjere</th><th>Korleis det gjekk</th></tr>
+      ${errands.results.map((e) => html`<tr>
+        <td>${e.game_day}</td>
+        <td>${whoIs(e.npc_id)}</td>
+        <td>${whoIs(e.asker)}</td>
+        <td>${errandNn(e.steps, whoIs)}</td>
+        <td>${e.state === 'open' ? html`<span class="tag game">held på</span>` : ERRAND_STATE_WORDS[e.state] || e.state}</td>
+      </tr>`)}
+    </table>
+    <p class="dim">Når ein bygdebuar seier i ein samtale at dei skal gjere noko, gjer dei det med ein gong, og hugsar etterpå korleis det gjekk.</p>` : ''}
     ${pages.results.length > 0 ? html`<h2>Verdsboka: det forteljarane har skrive (${pages.results.length})</h2>
     <table>
       <tr><th>Dag</th><th>Skrive av</th><th>Del</th><th>Tittel</th><th>Sida</th></tr>

@@ -67,7 +67,7 @@ export function otherPeople(npcRows, npcId, goneRows = [], today = null) {
       if (heard < today - MADE_LINGER_DAYS) return null;
     }
     return {
-      name: r.name, gone, made: madeOf(core), job: typeof core.job === 'string' ? core.job : '',
+      id: r.npc_id, name: r.name, gone, made: madeOf(core), job: typeof core.job === 'string' ? core.job : '',
       worksAt: !gone && typeof core.works_at === 'string' ? core.works_at : '',
     };
   }).filter(Boolean).sort((a, b) => Number(a.gone) - Number(b.gone));

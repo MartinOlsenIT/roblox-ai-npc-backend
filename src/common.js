@@ -8,6 +8,7 @@ import {
   LIMITS, checkRate, validateId, buildSystem, npcActTool, memoryTool, readToolInput,
 } from './lib.js';
 import { MIND_LIMITS, npcThinkTool, costMicroUsd } from './minds.js';
+import { npcReplyTool } from './errands.js';
 import { nightTool } from './nights.js';
 import { pageTool } from './book.js';
 import { tellingTool } from './telling.js';
@@ -24,7 +25,7 @@ const ROOM_FOR_ANSWER = 1000;
 // Every call sends the same five tools and forces the one it wants. Claude
 // keeps the tools and the world book together in its short-lived copy, so a
 // different list for each kind of call would mean paying full price three times.
-const TOOLS = [npcActTool(), memoryTool(), npcThinkTool(), nightTool(), pageTool(), tellingTool()];
+const TOOLS = [npcActTool(), memoryTool(), npcThinkTool(), nightTool(), pageTool(), tellingTool(), npcReplyTool()];
 
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',

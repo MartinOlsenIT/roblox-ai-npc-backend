@@ -38,11 +38,12 @@ import {
   json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc,
   reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, WHILE_HERE,
 } from './common.js';
-import { MIND_LIMITS } from './minds.js';
+import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
+import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction } from './errands.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
 import { keeperOf, pageLines } from './book.js';
 import { standingOf, reputeLines, reputeStatements } from './repute.js';
-import { handleThink, handleTold, handlePrayers, handleAnswer } from './mind-routes.js';
+import { handleThink, handleTold, handlePrayers, handleAnswer, handleErrand } from './mind-routes.js';
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement,
   goneStatement,
@@ -87,6 +88,7 @@ const GAME_ROUTES = {
   '/npc/told': handleTold,
   '/god/prayers': handlePrayers,
   '/god/answer': handleAnswer,
+  '/npc/errand': handleErrand,
   // The world's own memory (world-routes.js)
   '/world/event': handleWorldEvent,
   '/world/story': handleStory,
@@ -179,6 +181,9 @@ async function handleMessage(env, body, path) {
   if (!checked.ok) return badRequest(env, path, checked.error, body);
   const { sessionId, playerId, npcId, message, scene, speaker, said } = checked.value;
   const aboutId = whoSpeaks(speaker, npcId, namer({ playerId })).about || playerId;
+  // A game that can carry out what a talk leads to says so, and says which places and people there are (errands.js).
+  const doing = readPlanScene(body.scene);
+  if (!doing) return badRequest(env, path, 'bad scene', body);
 
   const npc = await loadNpc(env, sessionId, npcId);
   if (!npc) return json({ error: 'npc_not_found' }, 404);
@@ -236,6 +241,12 @@ async function handleMessage(env, body, path) {
     aboutId, today: scene.gameDay, limit: MEMORIES_SENT_TO_CLAUDE,
   });
 
+  const names = Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name]));
+  // Whom one can fetch or carry word to: the living, and only those the game says are in the world now.
+  const folk = otherPeople(nameRows.results, npcId, goneRows.results, scene.gameDay)
+    .filter((p) => !p.gone && (doing.folk === null || doing.folk.includes(p.id)));
+  const planScene = { ...scene, places: doing.places, people: doing.people, acts: doing.acts, eyes: doing.eyes };
+
   const history = turnsToMessages(turnRows.results.reverse());
   // Only the first line of a talk can be an answer to what the character called out.
   const opening = turnRows.results.length === 0 ? said : '';
@@ -246,7 +257,8 @@ async function handleMessage(env, body, path) {
       content: buildUserContent({
         message, scene, memories, playerId, npcId, speaker, mind,
         made: madeOf(JSON.parse(npc.core)),
-        names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])),
+        names,
+        plan: doing.plan ? planLines({ scene: planScene, playerId, who: aboutId, folk }) : null,
         beliefs: [
           ...beliefLines(
             pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),
@@ -264,12 +276,17 @@ async function handleMessage(env, body, path) {
         ],
       }),
     }],
-    tool: 'npc_act',
+    tool: doing.plan ? 'npc_reply' : 'npc_act',
     purpose: 'talk',
   });
   if (!input) return json({ ...SILENT, error: 'ai_unavailable' }, 502);
 
-  const reply = sanitizeReply(input, scene.targets, playerId);
+  const folkIds = folk.map((p) => p.id);
+  const reply = doing.plan
+    ? sanitizeTalk(input, { scene: planScene, playerId, who: aboutId, listeners: doing.people.filter((id) => folkIds.includes(id)), known: folkIds })
+    : sanitizeReply(input, scene.targets, playerId);
+  const then = reply.then || [];
+  const nameOf = namer({ playerId, names });
   const now = Date.now();
 
   if (reply.action === 'safety_break') {
@@ -293,15 +310,40 @@ async function handleMessage(env, body, path) {
     ).bind(sessionId, npcId, speaker, sessionId),
     ...(opening ? [addTurn(env, sessionId, npcId, 'opener', opening, now)] : []),
     addTurn(env, sessionId, npcId, 'player', message, now),
-    addTurn(env, sessionId, npcId, 'npc', reply.say || '...', now),
+    // (what they then did stands with what they said, so that they know it in the next line and in the memory of the talk)
+    addTurn(env, sessionId, npcId, 'npc', (reply.say || '...') + (then.length ? ` (And then I ${planWords(then, nameOf, aboutId)}.)` : ''), now),
     env.DB.prepare(
       `DELETE FROM turns WHERE session_id = ? AND npc_id = ? AND id NOT IN
          (SELECT id FROM turns WHERE session_id = ? AND npc_id = ? ORDER BY id DESC LIMIT ?)`,
     ).bind(sessionId, npcId, sessionId, npcId, TURNS_KEPT),
     env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(now, sessionId),
   ]);
+  if (!doing.plan) return json(reply);
+  if (then.length === 0) return json({ say: reply.say, action: reply.action, target: null, then: [], errandId: null });
 
-  return json(reply);
+  // The plan is kept as an errand until the game says how it went. A new plan takes the place of the old one,
+  // and of gossip that was never spoken. Word carried to a villager is told as any other gossip (/npc/told).
+  const carried = then.filter((s) => s.do === 'talk_to');
+  const allMemories = memoryRows.results.map(toMemory);
+  const done = await env.DB.batch([
+    env.DB.prepare("UPDATE errands SET state = 'dropped' WHERE session_id = ? AND npc_id = ? AND state = 'open'").bind(sessionId, npcId),
+    env.DB.prepare('DELETE FROM tellings WHERE session_id = ? AND speaker = ? AND told_on IS NULL').bind(sessionId, npcId),
+    env.DB.prepare(
+      `INSERT INTO errands (session_id, npc_id, asker, steps, state, game_day, created_at)
+       SELECT ?, ?, ?, ?, 'open', ?, ? ${WHILE_HERE} RETURNING id`,
+    ).bind(sessionId, npcId, aboutId, JSON.stringify(keptSteps(then)), scene.gameDay, now, sessionId),
+    ...carried.map((step) => env.DB.prepare(
+      `INSERT INTO tellings (session_id, speaker, listener, about, note, say, reply, importance, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? ${WHILE_HERE} RETURNING id`,
+    ).bind(
+      sessionId, npcId, step.with, step.about || npcId, cutAtWord(`${npc.name} told me: ${step.say}`, 200),
+      step.say, step.reply, gossipWeight(step.about, allMemories), now, sessionId,
+    )),
+  ]);
+  const errand = done[2].results[0];
+  carried.forEach((step, i) => { const row = done[3 + i].results[0]; if (row) step.tellId = row.id; });
+
+  return json({ say: reply.say, action: oldAction(reply), target: null, then, errandId: errand ? errand.id : null });
 }
 
 // ---------------------------------------------------------------------------

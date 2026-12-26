@@ -95,6 +95,8 @@ before(async () => {
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'book', 23, 700),
     db.prepare("INSERT INTO sagas (session_id, npc_id, teller, title, origin, days, ending, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 'Aud', 'The Saga of the Shut Door', ?, 'You kept the door shut.', 'A red moon is foretold.', 6, ?)")
       .bind(`You came over the fell. ${EVIL}`, now),
+    db.prepare("INSERT INTO errands (session_id, npc_id, asker, steps, state, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', '1234567890', ?, 'stood_up', 3, ?)").bind(JSON.stringify([{ do: 'talk_to', at: null, with: 'villager_Lucia' }, { do: 'wait', at: 'the_boathouse', with: '1234567890' }]), now),
+    db.prepare("INSERT INTO errands (session_id, npc_id, asker, steps, state, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 'thor', '<script>', 'open', 4, ?)").bind(now),
     db.prepare("INSERT INTO sagas (session_id, game_day, created_at) VALUES ('s_1234567890', 7, ?)").bind(now),
   ]);
 });
@@ -258,6 +260,10 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(body, /Verdsboka: det forteljarane har skrive \(1\)/);
   assert.match(body, /Aud <span class="dim">\(skald\)<\/span>/);
   assert.match(body, /Blood on the well-stones,\nthe stranger struck\. &lt;script&gt;/);
+  // What talks led to: what a villager said they would do, in plain words, and how it went.
+  assert.match(body, /Det samtalane førte til \(2\)/);
+  assert.match(body, /<td>gå med bod til Lucia [^,]*, så vente på spelaren ved boathouse<\/td>\s*<td>venta forgjeves<\/td>/);
+  assert.match(body, /<td>thor<\/td>\s*<td><\/td>\s*<td><span class="tag game">held på<\/span><\/td>/);
   // The telling at the end: the finished one, not one that was only begun.
   assert.match(body, /Soga til slutt: heile soga fortald til spelaren \(1\)/);
   assert.match(body, /The Saga of the Shut Door <span class="dim">\(dag 6, fortald av Aud\)<\/span>/);

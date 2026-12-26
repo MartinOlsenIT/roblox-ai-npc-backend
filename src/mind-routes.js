@@ -5,6 +5,7 @@
 //   /npc/told      the game says that a piece of gossip was really spoken
 //   /god/prayers   prayers that wait for an answer
 //   /god/answer    a god answered one
+//   /npc/errand    the game says how something agreed in a talk ended
 //
 // The game decides who may act as a god. These routes trust the game secret.
 
@@ -20,6 +21,7 @@ import {
   answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord, guestIn,
 } from './minds.js';
 import { deedMemory } from './deeds.js';
+import { ERRAND, errandLines, errandMemory, readKept, validateErrandReport } from './errands.js';
 import { standingOf, reputeLines, reputeStatements } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
 import { GODS } from './world.js';
@@ -41,6 +43,7 @@ const TOLD_IN_A_THOUGHT = 4;
 // database statement, so two requests at the same moment can never both win:
 // a prayer is answered once, and a rumour is heard once.
 const PRAYER_OPEN = 'WHERE EXISTS (SELECT 1 FROM prayers WHERE id = ? AND answer IS NULL)';
+const ERRAND_OPEN = "WHERE EXISTS (SELECT 1 FROM errands WHERE id = ? AND state = 'open')";
 const NOT_YET_TOLD = 'WHERE EXISTS (SELECT 1 FROM tellings WHERE id = ? AND told_on IS NULL)';
 
 // Adds or takes trust, if the prayer is still open. A villager without a row
@@ -105,7 +108,7 @@ export async function handleThink(env, body, path, ctx) {
   // The one from outside who is here: the newcomer, or a god or an old man from the road in their place.
   const visitor = guestIn(scene) || playerId;
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, reputeRows, reputeBeliefRows, gatherRows, buriedRows, wrongRows] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, reputeRows, reputeBeliefRows, gatherRows, buriedRows, wrongRows, errandRows] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -135,6 +138,10 @@ export async function handleThink(env, body, path, ctx) {
     env.DB.prepare('SELECT game_day, memory_id FROM nights WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     ...reputeStatements(env, sessionId, visitor, scene.gameDay),
     ...gatheringStatements(env, sessionId, visitor),
+    // (what this one said in a talk that they would do, and is still about: errands.js)
+    env.DB.prepare(
+      "SELECT id, asker, steps FROM errands WHERE session_id = ? AND npc_id = ? AND state = 'open' AND created_at > ? ORDER BY id DESC LIMIT 1",
+    ).bind(sessionId, npcId, Date.now() - ERRAND.freshMs),
   ])).map((r) => r.results);
 
   // Asking the AI to hold back is not enough: everybody walks over, again and again. So this is a rule.
@@ -215,6 +222,7 @@ export async function handleThink(env, body, path, ctx) {
           }),
           ...gatherLines(lastThing, { who: namer({ playerId, names })(lastThing ? lastThing.about : ''), today: scene.gameDay }),
           ...gatherLines(gathering, { who: namer({ playerId, names })(gathering ? gathering.about : ''), there: scene.gathering, today: scene.gameDay }),
+          ...errandLines(errandRows[0] ? { asker: errandRows[0].asker, steps: readKept(errandRows[0].steps) } : null, namer({ playerId, names })),
         ],
       }),
     }],
@@ -538,6 +546,32 @@ export async function handleAnswer(env, body, path) {
   ]);
   if (results.at(-1).results.length === 0) return json({ answered: false });
   return json({ answered: true, npcId: prayer.npc_id });
+}
+
+// ---------------------------------------------------------------------------
+// POST /npc/errand   What a villager said in a talk that they would do is done, or came to nothing, or the one
+// they waited for never came. They remember it, in words of the backend's own.
+// ---------------------------------------------------------------------------
+
+export async function handleErrand(env, body, path) {
+  const checked = validateErrandReport(body);
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  const { sessionId, playerId, errandId, state, gameDay } = checked.value;
+  if (!(await ownsSession(env, sessionId, playerId, 'errand'))) return json({ error: 'forbidden' }, 403);
+
+  const [row, nameRows] = await Promise.all([
+    env.DB.prepare("SELECT id, npc_id, asker, steps FROM errands WHERE id = ? AND session_id = ? AND state = 'open'").bind(errandId, sessionId).first(),
+    env.DB.prepare('SELECT npc_id, name FROM npcs WHERE session_id = ?').bind(sessionId).all(),
+  ]);
+  if (!row) return json({ recorded: false });
+  const names = Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name]));
+  const m = errandMemory({ asker: row.asker, steps: readKept(row.steps) }, state, namer({ playerId, names }));
+  // One statement decides it: reported twice, it is remembered once.
+  const results = await env.DB.batch([
+    ...(m ? [remember(env, sessionId, row.npc_id, { source: 'game', about: row.asker, eventType: m.eventType, mood: m.mood, importance: m.importance, note: m.note, gameDay }, ERRAND_OPEN, row.id)] : []),
+    env.DB.prepare("UPDATE errands SET state = ? WHERE id = ? AND state = 'open' RETURNING id").bind(state, row.id),
+  ]);
+  return json({ recorded: results.at(-1).results.length > 0, npcId: row.npc_id });
 }
 
 // Only while the player is here: nobody can read or change a sleeping world.

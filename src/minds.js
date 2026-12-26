@@ -459,20 +459,36 @@ const spoken = (text, max = MIND_LIMITS.spokenMax) => cutAtWord(
   typeof text === 'string' ? text.replace(/\bvillager_/g, '').replace(/\bthe_newcomer\b/g, 'the newcomer') : '', max,
 );
 
-// The AI writes "the_newcomer"; the game gets the real id back. "listeners" are
-// the villagers close by, "known" every villager one can speak about.
-export function sanitizeThought(input, { scene, playerId, listeners, known = listeners, canPray, names = [] }) {
-  if (!isPlainObject(input)) return null;
+// What somebody does because of a talk, beyond what one does of a day (errands.js says when).
+export const TALK_STEPS = ['follow', 'wait', 'lead', 'fetch'];
+
+// The steps of a plan, made safe: only places, people and deeds that are really there.
+// "talk" is set when the plan comes out of a talk: {who: the one spoken with}. Then one may also follow them, wait for
+// them, lead them or fetch somebody, and carry word to a villager who is not close by (the game walks them there).
+export function cleanSteps(rawSteps, { scene, playerId, listeners, known = listeners, talk = null }) {
   const real = (id) => (typeof id === 'string' && /^the[ _]newcomer$/i.test(id) ? playerId : id);
   const steps = [];
 
-  for (const raw of Array.isArray(input.steps) ? input.steps : []) {
+  for (const raw of Array.isArray(rawSteps) ? rawSteps : []) {
     if (steps.length >= MIND_LIMITS.stepsMax) break;
-    if (!isPlainObject(raw) || !STEPS.includes(raw.do)) continue;
+    if (!isPlainObject(raw)) continue;
     const at = scene.places.includes(raw.at) ? raw.at : null;
     const say = spoken(raw.say);
-    let act = scene.eyes || !Object.hasOwn(OLD_STEP, raw.do) ? raw.do : OLD_STEP[raw.do];
     const partner = real(raw.with);
+    if (talk && TALK_STEPS.includes(raw.do)) {
+      const plain = { at: null, with: talk.who, say, reply: '', about: null };
+      // (one of each is enough: nobody follows twice)
+      if (steps.some((s) => s.do === raw.do)) continue;
+      if (raw.do === 'follow') steps.push({ do: 'follow', ...plain });
+      else if (raw.do === 'wait') steps.push({ do: 'wait', ...plain, at });
+      else if (raw.do === 'lead' && at) steps.push({ do: 'lead', ...plain, at });
+      else if (raw.do === 'fetch' && known.includes(partner) && partner !== talk.who) steps.push({ do: 'fetch', ...plain, with: partner });
+      continue;
+    }
+    if (!STEPS.includes(raw.do)) continue;
+    // In a talk one already stands and speaks with them: standing on, or speaking to them again, is no step.
+    if (talk && (raw.do === 'watch' || (raw.do === 'stroll' && !at) || (raw.do === 'talk_to' && partner === talk.who))) continue;
+    let act = scene.eyes || !Object.hasOwn(OLD_STEP, raw.do) ? raw.do : OLD_STEP[raw.do];
 
     if (act === 'attack') {
       // Going at somebody needs somebody who is really there, near or in sight. Never at oneself.
@@ -481,6 +497,7 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
         steps.push({ do: 'attack', at: null, with: partner, say, reply: '', about: null });
         continue;
       }
+      if (talk) continue;
       act = 'watch';
     }
     if (act === 'act') {
@@ -492,6 +509,7 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
         steps.push({ do: 'act', at: null, with: partner, say, reply: '', about: null, deed: raw.deed });
         continue;
       }
+      if (talk) continue;
       act = 'watch';
     }
     if (act !== 'talk_to') {
@@ -507,8 +525,8 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
       if (!steps.some((s) => s.do === 'watch')) steps.push({ do: 'watch', at: null, with: null, say: '', reply: '', about: null });
       continue;
     }
-    if (!scene.people.includes(partner) || say === '') continue;
-    const villager = listeners.includes(partner);
+    const villager = listeners.includes(partner) || (talk !== null && known.includes(partner) && partner !== talk.who);
+    if ((!scene.people.includes(partner) && !(talk && villager)) || say === '') continue;
     if (!villager && partner !== playerId && !isGuest(partner)) continue;
     const about = real(raw.about);
     steps.push({
@@ -521,6 +539,14 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
       about: about !== partner && (about === playerId || known.includes(about) || isGuest(about)) ? about : null,
     });
   }
+  return steps;
+}
+
+// The AI writes "the_newcomer"; the game gets the real id back. "listeners" are
+// the villagers close by, "known" every villager one can speak about.
+export function sanitizeThought(input, { scene, playerId, listeners, known = listeners, canPray, names = [] }) {
+  if (!isPlainObject(input)) return null;
+  const steps = cleanSteps(input.steps, { scene, playerId, listeners, known });
   if (steps.length === 0) steps.push({ do: 'stroll', at: null, with: null, say: '', reply: '', about: null });
 
   let prayer = null;

@@ -30,6 +30,8 @@ export const EVENT_TYPES = [
   'saw_power', 'found_body', 'went_missing',
   // written by the backend from what the game says was seen (deeds.js)
   'saw_deed', 'done_to_me',
+  // how an errand agreed in a talk ended (errands.js)
+  'kept_word', 'broke_word',
 ];
 
 // A god in their own shape is known at sight. Said outright: told only "this is
@@ -507,7 +509,7 @@ export function namer({ playerId, names = {} }) {
 }
 
 // beliefs: lines already written (nights.js), the villager's own settled view of people.
-export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '', world = [], made = null, beliefs = [] }) {
+export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '', world = [], made = null, beliefs = [], plan = null }) {
   const nameOf = namer({ playerId, names });
   const when = scene.hour === undefined ? '' : `, ${timeOfDay(scene.hour)}`;
   const weather = scene.weather === undefined ? '' : ` The weather: ${scene.weather}.`;
@@ -515,7 +517,8 @@ export function buildUserContent({ message, scene, memories, playerId, npcId = '
   return [
     `It is day ${scene.gameDay}${when}.${weather} You are at: ${scene.place}.`,
     ...madeLines(made, scene.gameDay),
-    `Allowed targets: ${scene.targets.map((t) => targetForAi(t, playerId)).join(', ') || '(none)'}`,
+    // (a game that can carry out a plan gets the places and people instead: errands.js)
+    ...(plan || [`Allowed targets: ${scene.targets.map((t) => targetForAi(t, playerId)).join(', ') || '(none)'}`]),
     '',
     // Written by the game, never by a player or an AI (news.js).
     ...world,

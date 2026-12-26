@@ -18,6 +18,7 @@ shared secret.
 |---|---|
 | `src/world.js` | **The world book**: where, when, who rules, the gods, the night. Every AI character gets the same one. Change the lore here, and only here |
 | `src/lib.js` | The rules for talking: validation, rate limits, what the AI may return, the memory form |
+| `src/errands.js` | **What a talk leads to**: the plan a villager carries out because of what was said, and how they remember how it went |
 | `src/minds.js` | The rules for thinking: thoughts, plans, gossip, prayers, faith, and what it all may cost |
 | `src/deeds.js`, `src/powers.js` | **The villagers' eyes**: everything somebody can be seen to do, and every god's power, in the words of one who stands there and sees it |
 | `src/index.js` | The backend: endpoints for talking, the owner's pages |
@@ -109,6 +110,7 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 | `/npc/told` | A villager's words were really spoken next to the listener | No |
 | `/god/prayers` | A god wants to hear the prayers that still wait | No |
 | `/god/answer` | A god answered a prayer | No |
+| `/npc/errand` | What a villager said in a talk that they would do is done, came to nothing, or the other never came | No |
 | `/session/end` | The player leaves | No |
 | `/world/event` | Something happened that people talk about (a god seen, a body found, a far-off king dead) | No |
 | `/world/story` | The player passed a checkpoint of the story | No |
@@ -137,6 +139,30 @@ When the character spoke first (a greeting in passing, a word after a bump) and 
 player chooses to answer, send what the character said as `said` with the player's
 first line. The character then answers as one who began the talk, and remembers it so.
 `said` only counts on the first line of a talk.
+
+### What a talk leads to
+
+A talk is not only words. A game that can carry out a plan sends `plan: true` in `scene`, with `places` (where
+one can go), `people` (the ids of those standing close by, the speaker among them), `folk` (every villager alive in
+the world now) and `acts: true` if its villagers can do deeds to each other. The answer then looks like this:
+
+```json
+{ "say": "I will wait for you by the boats.", "action": "none", "target": null, "errandId": 12,
+  "then": [ { "do": "wait", "at": "boathouse", "with": "4242", "say": "", "reply": "", "about": null } ] }
+```
+
+`then` is what the villager now does, in order, in the same shape as the steps of a thought (below): none when they
+only stand and talk on, at most three. Besides the steps of a thought there are four that only a talk leads to:
+`follow` (walk with the one spoken with), `wait` (go to `at`, or stay, until they come), `lead` (walk ahead of them to
+`at`) and `fetch` (bring back the villager in `with`). `talk_to` a villager who is elsewhere is carrying word: it has
+a `tellId` and is told like any gossip (`/npc/told`). The AI is told that its words and its deeds are one: what it
+says it does is in `then`, and what is not there it does not claim to do. It still decides for itself.
+
+The plan is kept as an errand (keys only, never anything that was said). While it lasts the villager's thoughts know
+of it. When it is over the game calls `/npc/errand` with `{ sessionId, playerId, errandId, state, gameDay }`, where
+`state` is `done`, `broken` or `stood_up` (they waited and nobody came), and the villager remembers that in the
+backend's own words. `action` is then only `none`, `refuse` or `safety_break` (and `follow` or `flee` when the plan
+begins with that, for an older game). A game that sends no `plan` gets the old answer.
 
 Admin endpoints are `GET` with the header `Authorization: Bearer <ADMIN_TOKEN>`.
 They only read. The dashboard will use them.

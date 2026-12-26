@@ -94,7 +94,10 @@ const VIEW = { liked: 'well liked', loved: 'loved', feared: 'feared', dreaded: '
 // own, past: from the request. events: [{ text, gameDay }] in order. pages: [{ by, keeper, part, title, text, gameDay }] in order.
 export function buildTellingContent({ today, own = [], past = [], events = [], pages = [], view = '' }) {
   return [
-    `It is day ${today}, and a saga has come to its end: the saga of the one who came to the valley from outside. They sit before you now, and it falls to you to tell it to them whole.`,
+    `It is day ${today}, and a saga has come to its end: the saga of the one who sits before you now. It falls to you to tell it to them whole.`,
+    // (the game's own story may say that they were born here: the smith's child was told "you came from outside")
+    'Where they come from stands in the first lines of what they did, below, and nowhere else. If those lines say they were born or raised here, they are of this village: ' +
+    'then you never call them a stranger, a newcomer or one from outside, and you name their kin as the lines do.',
     '',
     'What they did, in the order it happened. Each line is said to them ("you") and is true as it stands:',
     '<memories>',
@@ -113,7 +116,7 @@ export function buildTellingContent({ today, own = [], past = [], events = [], p
     '</memories>',
     ...(pages.length ? [
       '',
-      'What the keepers of the valley wrote as it happened (in these pages "the newcomer" is the one you now speak to):',
+      'What the keepers of the valley wrote as it happened (in these pages "the newcomer" is the one you now speak to; that is the word of the keepers for them, not yours):',
       '<memories>',
       ...pages.flatMap((p) => [
         `- day ${p.gameDay}, ${p.part === 'future' ? 'a foretelling' : p.keeper === 'skald' ? 'a verse' : 'an entry'} by ${noTags(p.by) || 'a keeper'}, "${noTags(p.title)}":`,

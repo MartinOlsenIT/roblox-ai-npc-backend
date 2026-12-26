@@ -1,0 +1,181 @@
+// What a talk leads to, end to end: the answer carries a plan the game carries out, the plan is kept as an errand,
+// the villager thinks of it while it lasts and remembers how it went. The real Worker, a real local database, a fake Claude.
+
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { workerModules } from '../support/worker-modules.js';
+import { readPlanScene, sanitizeTalk, planWords, errandMemory, oldAction } from '../src/errands.js';
+
+const GAME_SECRET = 'test-game-secret';
+const USAGE = { input_tokens: 700, cache_read_input_tokens: 3000, output_tokens: 200 };
+
+let mf;
+let db;
+let calls;
+let answer;
+
+const step = (over) => ({ do: 'work', at: 'here', with: 'nobody', say: '', reply: '', about: 'nobody', deed: 'none', ...over });
+const PLAIN = { thought: 'The nets are torn.', mood: 'calm', steps: [step({ at: 'boathouse' })], pray_to: 'nobody', pray_for: 'nothing', prayer: '', hail: '', gasp: '', if_i_bump: '', if_bumped: '' };
+
+before(async () => {
+  mf = new Miniflare(convertV4MiniflareOptions({
+    modules: workerModules,
+    compatibilityDate: '2026-01-01',
+    d1Databases: { DB: 'errands' },
+    bindings: { GAME_SECRET, ADMIN_TOKEN: 'a', ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', THINK_COOLDOWN_MS: '0', CONTENT_RATING: 'restricted', KEEP_CHAT_MEMORY: 'true' },
+    outboundService: async (request) => {
+      const body = await request.json();
+      calls.push(body);
+      const input = answer[body.tool_choice.name];
+      if (!input) return new Response('{"error":"boom"}', { status: 500 });
+      return Response.json({ stop_reason: 'tool_use', content: [{ type: 'tool_use', name: body.tool_choice.name, input }], usage: USAGE });
+    },
+  }));
+  db = await mf.getD1Database('DB');
+  const sql = readFileSync(new URL('../schema.sql', import.meta.url), 'utf8')
+    .split('\n').filter((line) => !line.trim().startsWith('--')).join('\n')
+    .split(';').map((s) => s.trim()).filter(Boolean);
+  for (const s of sql) await db.prepare(s).run();
+});
+after(async () => { await mf.dispose(); });
+
+const post = async (path, body) => {
+  const r = await mf.dispatchFetch('http://backend.test' + path, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-game-secret': GAME_SECRET }, body: JSON.stringify(body),
+  });
+  return { status: r.status, body: await r.json() };
+};
+const me = { sessionId: 's_4242', playerId: '4242' };
+const villager = (name, core = { job: 'farmer' }) => ({ ...me, npcId: `villager_${name}`, name, kind: 'mortal', core });
+const SCENE = { place: 'well', targets: ['player'], gameDay: 3, hour: 12, plan: true, acts: true, places: ['well', 'boathouse', 'the_smithy', 'home'], people: ['4242', 'villager_Aud'], folk: ['villager_Aud', 'villager_Bjorn'] };
+const say = (message, scene = {}, extra = {}) => post('/npc/message', { ...me, npcId: 'villager_Ketil', message, scene: { ...SCENE, ...scene }, ...extra });
+const think = (npcId, scene = {}) => post('/npc/think', {
+  ...me, npcId,
+  scene: { place: 'well', places: ['well', 'boathouse', 'home'], people: [], gameDay: 3, hour: 12, near: true, eyes: true, acts: true, ...scene },
+});
+const prompt = () => calls.at(-1).messages.at(-1).content;
+const rows = async (sql, ...binds) => (await db.prepare(sql).bind(...binds).all()).results;
+
+beforeEach(async () => {
+  calls = [];
+  answer = { npc_think: PLAIN };
+  for (const t of ['sessions', 'npcs', 'turns', 'talks', 'memories', 'rate_limits', 'security_log', 'minds', 'spend', 'tellings', 'errands', 'gone']) await db.prepare(`DELETE FROM ${t}`).run();
+  for (const name of ['Ketil', 'Aud', 'Bjorn', 'Sigrid']) await post('/npc/register', villager(name));
+});
+
+test('a game that cannot carry out a plan gets the old answer', async () => {
+  answer.npc_act = { say: 'Come, then.', action: 'follow', target: 'the_newcomer' };
+  const r = await post('/npc/message', { ...me, npcId: 'villager_Ketil', message: 'Come with me.', scene: { place: 'well', targets: ['player'], gameDay: 3 } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { say: 'Come, then.', action: 'follow', target: 'player' });
+  assert.equal(calls.at(-1).tool_choice.name, 'npc_act');
+  assert.match(prompt(), /Allowed targets: the_newcomer/);
+  assert.equal((await rows('SELECT id FROM errands')).length, 0);
+});
+
+test('what a villager says they will do is in the answer, and kept as an errand', async () => {
+  answer.npc_reply = {
+    say: 'I will wait for you by the boats. Bjorn shall hear of it first.',
+    action: 'none',
+    then: [
+      step({ do: 'talk_to', with: 'villager_Bjorn', say: 'The newcomer wants a word by the boats.', reply: 'Does he now.', about: 'the_newcomer' }),
+      step({ do: 'wait', at: 'boathouse' }),
+      step({ do: 'lead', at: 'a_castle_nobody_built' }),
+      step({ do: 'fetch', with: 'villager_Sigrid' }),
+    ],
+  };
+  const r = await say('Go down to the boathouse and wait for me there.');
+  assert.equal(r.status, 200);
+  assert.equal(calls.at(-1).tool_choice.name, 'npc_reply');
+  const text = prompt();
+  assert.match(text, /Places you can go to: well, boathouse, the_smithy, home/);
+  assert.match(text, /The one you are speaking with has the id "the_newcomer"/);
+  assert.match(text, /Others standing close by: villager_Aud \(Aud\)/);
+  assert.match(text, /whom you can fetch or carry word to: villager_Bjorn \(Bjorn\)/);
+  assert.doesNotMatch(text, /villager_Sigrid/, 'one the game does not have in the world cannot be named');
+  assert.match(text, /Your words and your deeds are one/);
+  assert.doesNotMatch(text, /Allowed targets/);
+
+  // (a place that is not there and a villager who is not in the world are left out)
+  assert.deepEqual(r.body.then.map((s) => [s.do, s.at, s.with]), [['talk_to', null, 'villager_Bjorn'], ['wait', 'boathouse', '4242']]);
+  assert.equal(r.body.then[0].about, '4242');
+  assert.equal(typeof r.body.then[0].tellId, 'number');
+  assert.equal(r.body.action, 'none');
+  assert.equal(typeof r.body.errandId, 'number');
+
+  const [errand] = await rows('SELECT * FROM errands');
+  assert.equal(errand.state, 'open');
+  assert.equal(errand.asker, '4242');
+  assert.deepEqual(JSON.parse(errand.steps), [{ do: 'talk_to', at: null, with: 'villager_Bjorn' }, { do: 'wait', at: 'boathouse', with: '4242' }]);
+  const turns = await rows("SELECT text FROM turns WHERE role = 'npc'");
+  assert.match(turns[0].text, /\(And then I carry word to Bjorn, then wait for them at the boathouse\.\)$/);
+  // the word carried is gossip like any other: Bjorn knows it once the game says it was spoken
+  const told = await post('/npc/told', { ...me, tellId: r.body.then[0].tellId, gameDay: 3 });
+  assert.equal(told.status, 200);
+  assert.equal((await rows("SELECT note FROM memories WHERE npc_id = 'villager_Bjorn'")).length, 1);
+});
+
+test('while the errand lasts they think of it, and they remember how it went', async () => {
+  answer.npc_reply = { say: 'By the boats, then.', action: 'none', then: [step({ do: 'wait', at: 'boathouse' })] };
+  const r = await say('Wait for me at the boathouse.');
+  await think('villager_Ketil');
+  assert.match(prompt(), /A little while ago you told the newcomer that you would wait for them at the boathouse\./);
+
+  const bad = await post('/npc/errand', { ...me, errandId: r.body.errandId, state: 'forgotten', gameDay: 3 });
+  assert.equal(bad.status, 400);
+  const other = await post('/npc/errand', { sessionId: 's_4242', playerId: '777', errandId: r.body.errandId, state: 'done', gameDay: 3 });
+  assert.equal(other.status, 403);
+  const done = await post('/npc/errand', { ...me, errandId: r.body.errandId, state: 'stood_up', gameDay: 3 });
+  assert.deepEqual(done.body, { recorded: true, npcId: 'villager_Ketil' });
+  const again = await post('/npc/errand', { ...me, errandId: r.body.errandId, state: 'done', gameDay: 3 });
+  assert.equal(again.body.recorded, false);
+  const mem = await rows("SELECT about, event_type, mood, note FROM memories WHERE npc_id = 'villager_Ketil' AND source = 'game'");
+  assert.deepEqual(mem, [{ about: '4242', event_type: 'broke_word', mood: 'betrayed', note: 'I did as I told the newcomer I would (wait for them at the boathouse), and they never came.' }]);
+  await think('villager_Ketil');
+  assert.doesNotMatch(prompt(), /A little while ago you told/);
+});
+
+test('a new plan takes the place of the old one, and a refusal leaves none', async () => {
+  answer.npc_reply = { say: 'Lead on.', action: 'none', then: [step({ do: 'follow' })] };
+  const first = await say('Come with me.');
+  assert.deepEqual(first.body.then.map((s) => [s.do, s.with]), [['follow', '4242']]);
+  assert.equal(first.body.action, 'follow', 'an older game still sees the one action it knows');
+  answer.npc_reply = { say: 'No. I stay where I am.', action: 'refuse', then: [step({ do: 'watch' }), step({ do: 'stroll' })] };
+  const second = await say('Then go and hide in the smithy.');
+  assert.deepEqual(second.body, { say: 'No. I stay where I am.', action: 'refuse', target: null, then: [], errandId: null });
+  answer.npc_reply = { say: 'Very well, the smithy.', action: 'none', then: [step({ do: 'stroll', at: 'the_smithy' })] };
+  await say('Please.');
+  assert.deepEqual((await rows('SELECT state FROM errands ORDER BY id')).map((e) => e.state), ['dropped', 'open']);
+});
+
+test('before a god: the plan is about the god, and only a gift is done to one', async () => {
+  answer.npc_reply = {
+    say: 'Lord, I kneel.', action: 'none',
+    then: [step({ do: 'kneel' }), step({ do: 'act', with: 'thor', deed: 'shove' }), step({ do: 'act', with: 'thor', deed: 'give', say: 'Take this, lord.' })],
+  };
+  const r = await say('Kneel.', { people: ['thor', 'villager_Aud'] }, { speaker: 'thor' });
+  assert.match(prompt(), /The one you are speaking with has the id "thor"/);
+  // (what cannot be done to a god is left out: the kneeling and the gift stay)
+  assert.deepEqual(r.body.then.map((s) => [s.do, s.with, s.deed]), [['kneel', null, undefined], ['act', 'thor', 'give']]);
+  const [errand] = await rows('SELECT asker FROM errands');
+  assert.equal(errand.asker, 'thor');
+});
+
+test('a scene that is wrong is refused, and the pieces hold by themselves', async () => {
+  assert.equal((await say('Hello.', { places: 'well' })).status, 400);
+  assert.equal((await say('Hello.', { plan: 'yes' })).status, 400);
+  assert.equal(readPlanScene({ plan: true, places: ['a'], people: ['b'], folk: ['c'] }).plan, true);
+  assert.equal(readPlanScene({}).plan, false);
+  const ctx = { scene: { place: 'well', places: ['well', 'home'], people: ['4242'], acts: true, eyes: true }, playerId: '4242', who: '4242', listeners: [], known: ['villager_Aud'] };
+  const t = sanitizeTalk({ say: 'Aye. *nods*', action: 'none', then: [step({ do: 'follow' }), step({ do: 'follow' }), step({ do: 'attack', with: 'the_newcomer', say: 'Out!' }), step({ do: 'act', with: 'the_newcomer', deed: 'embrace' })] }, ctx);
+  assert.equal(t.say, 'Aye.');
+  assert.deepEqual(t.then.map((s) => [s.do, s.with, s.deed]), [['follow', '4242', undefined], ['attack', '4242', undefined], ['act', '4242', 'embrace']]);
+  assert.equal(sanitizeTalk('nonsense', ctx).then.length, 0);
+  assert.equal(sanitizeTalk({ say: 'x', action: 'safety_break', then: [step({ do: 'follow' })] }, ctx).then.length, 0);
+  const nameOf = (id) => (id === '4242' ? 'the newcomer' : id.replace('villager_', ''));
+  assert.equal(planWords([{ do: 'fetch', with: 'villager_Aud' }, { do: 'lead', at: 'the_smithy', with: '4242' }], nameOf, '4242'), 'fetch Aud, then show them the way to the smithy');
+  assert.equal(errandMemory({ asker: '4242', steps: [{ do: 'kneel' }] }, 'done', nameOf).note, 'I told the newcomer that I would kneel, and I did.');
+  assert.equal(oldAction({ action: 'none', then: [{ do: 'flee' }] }), 'flee');
+});
