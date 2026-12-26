@@ -51,10 +51,26 @@ const post = async (path, body) => {
 };
 const me = { sessionId: 's_4242', playerId: '4242' };
 const villager = (name, core) => ({ ...me, npcId: `villager_${name}`, name, kind: 'mortal', core });
-const think = (npcId, scene = {}) => post('/npc/think', {
-  ...me, npcId,
-  scene: { place: 'well', places: ['well', 'boathouse', 'home'], people: [], gameDay: 3, hour: 12, near: true, eyes: true, acts: true, gatherings: true, ...scene },
-});
+// A page is written after the thought's answer has gone out. So a thought here is over only when the backend has been
+// quiet for a while: no page begun and not finished, and no new call to Claude for 400 ms.
+const settle = async () => {
+  let last = -1;
+  let quiet = 0;
+  for (let i = 0; i < 500 && quiet < 20; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    const begun = (await db.prepare("SELECT COUNT(*) AS n FROM pages WHERE text = ''").first()).n;
+    quiet = begun === 0 && calls.length === last ? quiet + 1 : 0;
+    last = calls.length;
+  }
+};
+const think = async (npcId, scene = {}) => {
+  const answered = await post('/npc/think', {
+    ...me, npcId,
+    scene: { place: 'well', places: ['well', 'boathouse', 'home'], people: [], gameDay: 3, hour: 12, near: true, eyes: true, acts: true, gatherings: true, ...scene },
+  });
+  await settle();
+  return answered;
+};
 const prompt = () => calls.at(-1).messages.at(-1).content;
 const remember = (who, about, mood, importance, gameDay = 3) => db.prepare(
   "INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at) VALUES ('s_4242', ?, 'game', ?, 'saw_deed', ?, ?, 'I saw it myself.', ?, 1)",
