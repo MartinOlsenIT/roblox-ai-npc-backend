@@ -140,7 +140,9 @@ test('a world without a skald is told by a nameless one; a bad answer is asked f
   assert.equal(tellings().length, 3);
   // Two bad answers: nothing is kept, and the try does not count as one of the day's tellings.
   bad = 2;
-  assert.equal((await ask({ gameDay: 8 })).status, 502);
+  const failed = await ask({ gameDay: 8 });
+  assert.equal(failed.status, 502);
+  assert.deepEqual(failed.body, { error: 'ai_unavailable', refused: ['title=1 origin=2 days=2 ending=2', 'title=1 origin=2 days=2 ending=2'] });
   assert.equal(tellings().length, 5);
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM sagas').first()).n, 2);
   assert.equal((await ask({ gameDay: 8 })).body.again, false);

@@ -242,15 +242,20 @@ export async function handleTelling(env, body, path) {
   });
   // Asked once more when what came back cannot be used: this is the end of a long game, and it should not fail on one bad answer.
   let telling = null;
+  const refusedAs = [];
   for (let attempt = 1; attempt <= 2 && !telling; attempt++) {
     const input = await askCharacter(env, { npc: skald, messages: [{ role: 'user', content }], tool: 'npc_telling', purpose: 'telling', room: TELLING.room });
     telling = sanitizeTelling(input);
-    if (!telling) console.error('telling refused', `attempt=${attempt}`, tellingShape(input));
+    if (!telling) {
+      refusedAs.push(tellingShape(input));
+      console.error('telling refused', `attempt=${attempt}`, refusedAs.at(-1));
+    }
   }
   if (!telling) {
     // (nothing usable came back: the empty row goes, and the game may ask again)
     await env.DB.prepare("DELETE FROM sagas WHERE id = ? AND title = ''").bind(id).run();
-    return json({ error: 'ai_unavailable' }, 502);
+    // (how long each piece of the refused answers was: numbers only, for whoever looks into it)
+    return json({ error: 'ai_unavailable', refused: refusedAs }, 502);
   }
   const by = skald.npc_id ? skald.name : '';
   await env.DB.prepare('UPDATE sagas SET npc_id = ?, teller = ?, title = ?, origin = ?, days = ?, ending = ? WHERE id = ?')
