@@ -24,7 +24,7 @@ import { standingOf, reputeLines, reputeStatements } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
 import { GODS } from './world.js';
 import {
-  worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, goneStatement,
+  worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement, goneStatement,
   gatheringStatements, dropGathering, GATHER_OPEN_DAYS,
 } from './world-routes.js';
 import { gatheringDue, gatherLines, toGathering, VERDICTS } from './gatherings.js';
@@ -116,7 +116,7 @@ export async function handleThink(env, body, path, ctx) {
     env.DB.prepare(
       'SELECT id, god, kind, game_day, answer FROM prayers WHERE session_id = ? AND npc_id = ? ORDER BY id DESC LIMIT 10',
     ).bind(sessionId, npcId),
-    env.DB.prepare('SELECT npc_id, name, core FROM npcs WHERE session_id = ?').bind(sessionId),
+    peopleStatement(env, sessionId),
     env.DB.prepare(
       `SELECT listener, say, reply FROM tellings
        WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?`,
@@ -206,7 +206,7 @@ export async function handleThink(env, body, path, ctx) {
         spokeLately,
         world: [
           // (the places are in the scene already: here only who is who)
-          ...villageLines({ people: otherPeople(npcRows, npcId, goneRows) }),
+          ...villageLines({ people: otherPeople(npcRows, npcId, goneRows, scene.gameDay) }),
           ...worldLines({ news, story: storyRows.map(toStory), today: scene.gameDay, npcId }),
           ...reputeLines(standing, {
             who: namer({ playerId, names })(visitor), id: visitor, crowd: people.length, acts: scene.acts === true,

@@ -221,6 +221,11 @@ test('one a god made knows that they are new, and so does the village', async ()
   assert.equal(/never born/.test(calls.at(-1).system[1].text), false);
   assert.match(prompt(), /- Ask: farmer \(not born: Odin made them full-grown, on day 3\)\n/);
   assert.equal(/You were made/.test(prompt()), false);
+  // The game does not save one a god made: unheard from for more than three game days, they are no longer listed among the living.
+  await say('Good day.', 'self', 'villager_Ketil', 7);
+  assert.match(prompt(), /- Ask: farmer \(not born/);
+  await say('Good day.', 'self', 'villager_Ketil', 8);
+  assert.equal(/- Ask: farmer/.test(prompt()), false);
   // Only a god makes people: any other word there is no more than a line on the sheet.
   await post('/npc/register', villager('Embla', { job: 'weaver', made_by: 'the_newcomer', made_day: 3 }));
   await think({ npcId: 'villager_Embla' });

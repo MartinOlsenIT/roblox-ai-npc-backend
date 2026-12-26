@@ -43,19 +43,34 @@ export function readPlaces(rows) {
 // Who is dead and buried in this world.
 export const goneStatement = (env, sessionId) => env.DB.prepare('SELECT npc_id FROM gone WHERE session_id = ?').bind(sessionId);
 
+// A world's people, each with the game day of their last thought (null when they have none that is kept).
+export const peopleStatement = (env, sessionId) => env.DB.prepare(
+  `SELECT n.npc_id, n.name, n.core, m.game_day AS thought_day FROM npcs n
+   LEFT JOIN minds m ON m.session_id = n.session_id AND m.npc_id = n.npc_id WHERE n.session_id = ?`,
+).bind(sessionId);
+
+// One a god made is not saved by the game: when the server closes they are simply gone, and nothing says so.
+// So such a one counts among the living only for a few game days after they were made or last thought.
+export const MADE_LINGER_DAYS = 3;
+
 // Everybody but the one who is asked, with what they do. The buried are kept,
-// marked, and last: people still speak of them.
-export function otherPeople(npcRows, npcId, goneRows = []) {
+// marked, and last: people still speak of them. today: the game day, when it is known.
+export function otherPeople(npcRows, npcId, goneRows = [], today = null) {
   const buried = new Set(goneRows.map((r) => r.npc_id));
   return npcRows.filter((r) => r.npc_id !== npcId).map((r) => {
     let core = {};
     try { core = JSON.parse(r.core) || {}; } catch { /* a core that cannot be read says nothing */ }
     const gone = buried.has(r.npc_id);
+    const made = madeOf(core);
+    if (made && !gone && Number.isInteger(today)) {
+      const heard = Math.max(made.day === null ? -Infinity : made.day, Number.isInteger(r.thought_day) ? r.thought_day : -Infinity);
+      if (heard < today - MADE_LINGER_DAYS) return null;
+    }
     return {
       name: r.name, gone, made: madeOf(core), job: typeof core.job === 'string' ? core.job : '',
       worksAt: !gone && typeof core.works_at === 'string' ? core.works_at : '',
     };
-  }).sort((a, b) => Number(a.gone) - Number(b.gone));
+  }).filter(Boolean).sort((a, b) => Number(a.gone) - Number(b.gone));
 }
 
 export const toNews = (r) => ({ id: r.id, text: r.text, place: r.place, weight: r.weight, far: r.far === 1, gameDay: r.game_day });

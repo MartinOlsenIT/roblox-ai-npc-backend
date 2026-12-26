@@ -44,7 +44,7 @@ import { keeperOf, pageLines } from './book.js';
 import { standingOf, reputeLines, reputeStatements } from './repute.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer } from './mind-routes.js';
 import {
-  handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople,
+  handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement,
   goneStatement,
   handleGathering, handleBook, handleTelling,
 } from './world-routes.js';
@@ -217,7 +217,7 @@ async function handleMessage(env, body, path) {
     ).bind(sessionId, npcId, TURNS_SENT_TO_CLAUDE).all(),
     env.DB.prepare('SELECT mood, thought FROM minds WHERE session_id = ? AND npc_id = ? AND updated_at > ?')
       .bind(sessionId, npcId, Date.now() - MIND_LIMITS.freshMs).first(),
-    env.DB.prepare('SELECT npc_id, name, core FROM npcs WHERE session_id = ?').bind(sessionId).all(),
+    peopleStatement(env, sessionId).all(),
     env.DB.prepare(
       `SELECT listener, say, reply FROM tellings
        WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?`,
@@ -257,7 +257,7 @@ async function handleMessage(env, body, path) {
         told: toldRows.results.reverse(),
         said: opening,
         world: [
-          ...villageLines({ people: otherPeople(nameRows.results, npcId, goneRows.results), places: readPlaces(placeRows.results) }),
+          ...villageLines({ people: otherPeople(nameRows.results, npcId, goneRows.results, scene.gameDay), places: readPlaces(placeRows.results) }),
           ...worldLines({ news: newsRows.results.map(toNews), story: storyRows.results.map(toStory), today: scene.gameDay, talk: true }),
           // (the one who speaks is the one the village has a view of)
           ...(aboutId !== playerId && !isGuest(aboutId) ? [] : reputeLines(standingOf(reputeRows.results, reputeBeliefRows.results), { who: namer({ playerId })(aboutId), id: aboutId, talk: true, outlawed: Boolean(thingRow && thingRow.verdict === 'outlawed') })),
