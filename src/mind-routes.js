@@ -179,6 +179,7 @@ export async function handleThink(env, body, path) {
 
   const thought = sanitizeThought(input, {
     scene, playerId, listeners: people.map((p) => p.id), known: npcRows.map((r) => r.npc_id), canPray,
+    names: npcRows.map((r) => r.name),
   });
   if (!thought) return json({ error: 'ai_unavailable', nextThinkIn: nextThinkIn(false, pace) }, 502);
 

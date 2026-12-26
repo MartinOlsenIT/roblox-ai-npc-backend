@@ -30,6 +30,8 @@ import {
   openingLine,
   namer,
   madeOf,
+  isGod,
+  presenceOf,
 } from './lib.js';
 import {
   json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc,
@@ -329,7 +331,12 @@ async function handleEndConversation(env, body, path) {
       content:
         `The talk with ${nameOf(speaker.about || playerId)} is over. This is what was said:\n\n${transcript}\n\n` +
         'Use the write_memory tool to record how you will remember it, from your own point of view. ' +
-        'Write what they claimed as a claim, never as a fact. Never copy their words exactly.',
+        // One who spoke with a god in the god's own shape knows it was the god, and remembers it so.
+        (isGod(speaker.about)
+          ? `It was ${presenceOf(speaker.about)}. That is no claim of theirs: you saw it with your own eyes, and you remember that you ` +
+            'spoke with the god, by name. What the god said about other things you write as what the god said. '
+          : 'Write what they claimed as a claim, never as a fact. ') +
+        'Never copy their words exactly.',
     }],
     tool: 'write_memory',
     purpose: 'memory',

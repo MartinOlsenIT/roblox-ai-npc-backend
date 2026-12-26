@@ -237,3 +237,31 @@ test('in a talk a villager has the last eight exchanges before them, not three',
   assert.match(prompt(), /Line number 1\./);
   assert.equal((await rows('SELECT note FROM memories'))[0].note.length, 200);
 });
+
+// From the first live checks (24 Dec 2026): everybody knelt at a killing, a second deed was not answered,
+// a cry named the dead man, and a talk with Thor was remembered as a talk with "a stranger".
+test('a killing brings fear before awe, the newest deed is the one answered, and a cry names nobody', async () => {
+  answer = thinks({ gasp: 'Gorm! No, not Gorm!' });
+  const r = await think({}, { sights: [LIGHTNING, { what: 'saw_deed', who: '4242', deed: 'piss_on', whom: 'villager_Aud' }], people: ['villager_Aud', 'thor'] });
+  assert.match(prompt(), /The LAST thing in the list above is the newest/);
+  assert.match(prompt(), /It was a shameful thing to do\./);
+  assert.equal(/Fear comes before awe/.test(prompt()), false);
+  assert.match(prompt(), /only the pious and those who hold this god dearest go down on their knees/);
+  assert.equal(r.body.gasp, '');
+  answer = thinks({ gasp: 'Gods keep us all!' });
+  const one = await think({}, { sights: [LIGHTNING] });
+  assert.match(prompt(), /Fear comes before awe: most people get away from it/);
+  assert.equal(/The LAST thing in the list/.test(prompt()), false);
+  assert.equal(one.body.gasp, 'Gods keep us all!');
+});
+
+test('a talk with a god is remembered as a talk with the god', async () => {
+  answer = { npc_act: { say: 'Lord.', action: 'none', target: 'nobody' }, write_memory: { event_type: 'promise_from', mood: 'curious', importance: 8, note: 'Thor spoke to me at the well.' } };
+  await say('I am watching over you.', 'thor');
+  await post('/npc/end-conversation', { ...me, npcId: 'villager_Ketil', gameDay: 3 });
+  assert.match(prompt(), /It was Thor himself, the god, in his own shape\..* you remember that you spoke with the god, by name\./);
+  assert.equal(/as a claim/.test(prompt()), false);
+  await say('I am the jarl.');
+  await post('/npc/end-conversation', { ...me, npcId: 'villager_Ketil', gameDay: 3 });
+  assert.match(prompt(), /Write what they claimed as a claim, never as a fact\./);
+});

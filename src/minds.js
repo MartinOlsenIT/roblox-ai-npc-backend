@@ -276,12 +276,18 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
       'What you just saw comes first now. You do not go on with what you were doing as if nothing had happened: by your own ' +
       'temper, faith and courage you cry out, stare, kneel, run, go home and bar the door, go to help the one it was done to, ' +
       'tell somebody close by what you saw, or go at the one who did it. Your thought, your steps and your words are about it.',
+      ...(scene.sights.filter(isDeed).length > 1
+        ? ['The LAST thing in the list above is the newest: it is happening this moment, and it is what you answer to now. What came before it you carry with you, but it is over.']
+        : []),
+      ...deedTemper(scene.sights.filter(isDeed).at(-1), god),
     ] : []),
     // A god among them, in plain sight.
     ...(god ? [
       `${god} is here among you, in plain sight. Nobody goes on as if nothing were there when a god walks in the village. What you do is for ` +
-      'your own faith, temper and courage to decide: stand and look (watch), go down on your knees (kneel), go over with what weighs on ' +
-      'you (talk_to, when you may), keep well away, go home and bar the door, or run (flee). Your thought is about this now, unless something worse is at hand. ' +
+      'your own faith, temper and courage to decide, and people are not alike: the proud, the gruff and the bitter stay on their feet and ' +
+      'look (watch); the frightened keep well away, go home and bar the door, or run (flee); one with something on their heart goes over ' +
+      '(talk_to, when you may); only the pious and those who hold this god dearest go down on their knees (kneel). Do what YOUR temper does, ' +
+      'not what a crowd would. Your thought is about this now, unless something worse is at hand. ' +
       'Your hail is what you would call out if the god came close by you.',
     ] : []),
     ...(scene.people.includes(visitor) && !god ? [
@@ -341,7 +347,7 @@ export function npcThinkTool() {
         pray_for: { type: 'string', enum: ['nothing', ...PRAYER_KINDS] },
         prayer: text('The words of your prayer, in your own voice, under 180 characters, or "" if you do not pray.'),
         hail: text('A few words you call out if the newcomer, or whoever else walks among you, comes close by you: a greeting, a warning, a grumble, as you feel now. Under 60 characters, or "" if you would say nothing.'),
-        gasp: text('What bursts out of you, aloud, if something shocking is done right in front of you this moment (a killing, a wonder, an outrage): a cry, an oath, a god\'s name, a plea. Yours, in your own manner. Name nobody. Under 50 characters.'),
+        gasp: text('Kept for the NEXT shock, which has not happened and which you cannot know: what bursts out of you, aloud, when something is suddenly done right in front of you (it may be a killing, a wonder or an outrage, so it must fit any of them). A cry, an oath, a plea, in your own manner. No person\'s name, and nothing about what has already happened. Under 50 characters.'),
         if_i_bump: text('What you say if you walk into somebody by mistake. Under 60 characters.'),
         if_bumped: text('What you say if somebody walks into you. Under 60 characters.'),
       },
@@ -350,6 +356,35 @@ export function npcThinkTool() {
     },
   };
 }
+
+// What a deed does to those who see it, by its kind: fear before awe when somebody is hurt, anger at an outrage.
+// Without it everybody kneels at everything a god does, the proud too, and nobody ever runs or strikes back.
+function deedTemper(sight, god) {
+  const deed = sight ? deedOf(sight) : null;
+  if (!deed) return [];
+  if (deed.kind === 'horror') {
+    return [
+      'Somebody was just killed or badly hurt before your eyes. Fear comes before awe: most people get away from it (flee, or go_home and bar the door), ' +
+      'and the timid always do. The bold and the proud stand and stare. One who loved the one it was done to (kin, a friend, a mate) may in grief and rage ' +
+      `go at the one who did it (attack)${god ? ', a god or not, though it is hopeless' : ''}, or go to the one who lies there. Nobody kneels in thanks for a killing unless they hated the dead.`,
+    ];
+  }
+  if (deed.kind === 'outrage') {
+    return [
+      'It was a shameful thing to do. If it was done to you, or to one of yours, you are furious and you show it: you shout at the one who did it, ' +
+      'and the hot-tempered or the proud go at them (attack). Others stare, mutter, step between, or turn away in disgust. Nobody shrugs it off.',
+    ];
+  }
+  if (deed.kind === 'wonder') {
+    return ['It was a wonder, and a wonder frightens as much as it gladdens: some stare open-mouthed, some back away or run, some laugh or weep, and only the pious kneel.'];
+  }
+  return [];
+}
+
+const namesNobody = (words, names) => {
+  const low = words.toLowerCase();
+  return names.some((n) => typeof n === 'string' && n.length > 2 && new RegExp(`(^|[^a-zæøå])${n.toLowerCase().replace(/[^a-zæøåéðþö]/g, '')}([^a-zæøå]|$)`).test(low)) ? '' : words;
+};
 
 // ---------------------------------------------------------------------------
 // Checking what the AI answers
@@ -371,7 +406,7 @@ const spoken = (text, max = MIND_LIMITS.spokenMax) => cutAtWord(
 
 // The AI writes "the_newcomer"; the game gets the real id back. "listeners" are
 // the villagers close by, "known" every villager one can speak about.
-export function sanitizeThought(input, { scene, playerId, listeners, known = listeners, canPray }) {
+export function sanitizeThought(input, { scene, playerId, listeners, known = listeners, canPray, names = [] }) {
   if (!isPlainObject(input)) return null;
   const real = (id) => (typeof id === 'string' && /^the[ _]newcomer$/i.test(id) ? playerId : id);
   const steps = [];
@@ -435,7 +470,8 @@ export function sanitizeThought(input, { scene, playerId, listeners, known = lis
     prayer,
     // Said at once by the game when the moment comes, with no new call to the AI.
     hail: spoken(input.hail, MIND_LIMITS.quickMax),
-    gasp: spoken(input.gasp, MIND_LIMITS.quickMax),
+    // It is said at the next shock, whatever that is: a cry with a villager's name in it would be about the wrong thing.
+    gasp: namesNobody(spoken(input.gasp, MIND_LIMITS.quickMax), names),
     ifIBump: spoken(input.if_i_bump, MIND_LIMITS.quickMax),
     ifBumped: spoken(input.if_bumped, MIND_LIMITS.quickMax),
   };
