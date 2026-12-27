@@ -207,6 +207,26 @@ export const POWERS = {
   vidar_kick: ['wonder', 7, 'kicked with a thick shoe, and whoever stood before him was thrown'],
   vidar_silence: ['wonder', 7, 'stood silent, and no voice, claw or tooth could bite near him'],
   vidar_leap: ['wonder', 7, 'leapt out of the tall grass as far as a field is long'],
+
+  // From the high seat: what a god does to one person on the earth without standing there.
+  // Told so that it also reads right to the one it was done to ("{whom}" is then "you").
+  soulreap: ['horror', 10, 'took the life of {whom} from afar, without a touch', 'by a hand nobody saw'],
+  ravenwatch: ['wonder', 6, 'set a raven to keep watch over {whom} until sunrise'],
+  mead: ['wonder', 7, 'gave {whom} one bright drop to drink out of the air, and with it the gift of making verse'],
+  warfetter: ['wonder', 8, 'laid a fetter nobody could see on all who fought or hunted near {whom}'],
+  wildhunt: ['horror', 10, 'sent the dead riding out of the north across the sky, with hounds and horns', 'by the hooves of the riding dead'],
+  dreambattle: ['wonder', 6, 'sent {whom} a dream of a battle won, and a waking without fear'],
+  dreamhome: ['kindness', 6, 'sent {whom} a dream of the hearth at home, with everyone at the table'],
+  dreamwolf: ['horror', 6, 'sent {whom} a dream of something coming in the dark, as a warning to go home'],
+  dreamgod: ['wonder', 7, 'came to {whom} in a dream, face to face'],
+  skysun: ['kindness', 6, 'let a shaft of sun follow {whom} about'],
+  skyrain: ['wonder', 5, 'set a cloud no wider than a cart to rain on {whom} and nobody else'],
+  skysnow: ['wonder', 5, 'let snow fall on {whom} and on nobody else'],
+  skythunder: ['wonder', 7, 'set a small black cloud over {whom} that struck the ground close by'],
+  skybolt: ['wonder', 9, 'sent one bolt of lightning down for {whom} alone', 'with lightning out of the sky'],
+  boltward: ['wonder', 8, 'hung a bolt of lightning in the air over {whom}, to strike whoever lays a hand there', 'with lightning that hung waiting'],
+  hammerdoor: ['kindness', 8, 'hallowed a home for the night with the mark of a hammer over the door, for the sake of {whom}'],
+  kettle: ['kindness', 8, 'set a kettle of meat over a fire before {whom}, enough for everyone near'],
 };
 
 // Nothing to see: the god looks, listens, knows, wards only himself, steers
@@ -215,5 +235,5 @@ export const UNSEEN = new Set([
   'watcher', 'growing', 'foresee', 'rig', 'rigguest', 'rigteach', 'sealbite', 'sealleap', 'ownshape', 'alight',
   'lore', 'fateread', 'hlidskjalv', 'wanderer', 'shelter', 'sailset', 'letgo', 'makerest', 'fly', 'sting', 'perch', 'neck',
   'theft', 'salmonleap', 'tilldawn', 'bragi_down', 'forseti_down', 'hermod_down', 'magni_down', 'modi_down', 'ull_down',
-  'vali_down', 'vidar_down',
+  'vali_down', 'vidar_down', 'bilskirnir', 'skyclear', 'skyvoice',
 ]);
