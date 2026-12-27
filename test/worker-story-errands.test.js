@@ -145,6 +145,7 @@ test('a villager is asked for an errand: one own tool, the menu in the words, th
   assert.equal(r.status, 200);
   assert.equal(r.body.errand.title, 'The tongs that walked');
   assert.equal(r.body.errand.steps.length, 3);
+  assert.deepEqual([r.body.wroteWith, r.body.microUsd], ['claude-haiku-5-5', 700]);
 
   assert.equal(calls.length, 1);
   const call = calls[0];

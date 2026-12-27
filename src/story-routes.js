@@ -74,7 +74,8 @@ export async function handleStoryErrand(env, body, path) {
     `INSERT INTO story_errands (session_id, npc_id, game_day, title, blurb, shape, model, state, micro_usd, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'written', ?, ?) RETURNING id`,
   ).bind(sessionId, npcId, gameDay, made.errand.title, made.errand.blurb, made.shape, model, spent.microUsd, Date.now()).first();
-  return json({ errand: made.errand, errandId: row.id });
+  // (which model wrote it and what it cost: for whoever tries the models against each other; the game reads neither)
+  return json({ errand: made.errand, errandId: row.id, wroteWith: model, microUsd: spent.microUsd });
 }
 
 // ---------------------------------------------------------------------------
