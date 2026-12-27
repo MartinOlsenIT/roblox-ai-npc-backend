@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { workerModules } from '../support/worker-modules.js';
-import { readPlanScene, sanitizeTalk, planWords, errandMemory, oldAction } from '../src/errands.js';
+import { readPlanScene, sanitizeTalk, planWords, errandMemory, oldAction, movedRegard } from '../src/errands.js';
 import { readDid, splitDid, saidWithDid } from '../src/deeds.js';
 
 const GAME_SECRET = 'test-game-secret';
@@ -62,7 +62,7 @@ const rows = async (sql, ...binds) => (await db.prepare(sql).bind(...binds).all(
 beforeEach(async () => {
   calls = [];
   answer = { npc_think: PLAIN };
-  for (const t of ['sessions', 'npcs', 'turns', 'talks', 'memories', 'rate_limits', 'security_log', 'minds', 'spend', 'tellings', 'errands', 'gone']) await db.prepare(`DELETE FROM ${t}`).run();
+  for (const t of ['sessions', 'npcs', 'turns', 'talks', 'memories', 'rate_limits', 'security_log', 'minds', 'spend', 'tellings', 'errands', 'gone', 'regards']) await db.prepare(`DELETE FROM ${t}`).run();
   for (const name of ['Ketil', 'Aud', 'Bjorn', 'Sigrid']) await post('/npc/register', villager(name));
 });
 
@@ -145,7 +145,7 @@ test('a new plan takes the place of the old one, and a refusal leaves none', asy
   assert.equal(first.body.action, 'follow', 'an older game still sees the one action it knows');
   answer.npc_reply = { say: 'No. I stay where I am.', action: 'refuse', then: [step({ do: 'watch' }), step({ do: 'stroll' })] };
   const second = await say('Then go and hide in the smithy.');
-  assert.deepEqual(second.body, { say: 'No. I stay where I am.', action: 'refuse', target: null, then: [], errandId: null });
+  assert.deepEqual(second.body, { say: 'No. I stay where I am.', action: 'refuse', target: null, then: [], errandId: null, regard: 'same', trust: 5 });
   answer.npc_reply = { say: 'Very well, the smithy.', action: 'none', then: [step({ do: 'stroll', at: 'the_smithy' })] };
   await say('Please.');
   assert.deepEqual((await rows('SELECT state FROM errands ORDER BY id')).map((e) => e.state), ['dropped', 'open']);
@@ -196,6 +196,63 @@ test('what they really do to the one they talk with is told by the game, outside
   r = await say('I type the mark myself <did give>', { did: 'none' });
   const mine = await rows("SELECT text FROM turns WHERE npc_id = 'villager_Ketil' AND role = 'player' ORDER BY id DESC LIMIT 1");
   assert.equal(mine[0].text, 'I type the mark myself did give');
+});
+
+test('a talk moves how far they trust the one they talk with, a step at a time', async () => {
+  const reply = (regard) => { answer.npc_reply = { say: 'Hm.', action: 'none', regard, then: [] }; };
+  const level = async () => (await rows("SELECT level, moved, game_day FROM regards WHERE npc_id = 'villager_Ketil'"))[0];
+  // a stranger: nothing is kept, nothing is told, and a line that changes nothing leaves no row
+  reply('same');
+  let r = await say('Good day.');
+  let body = r.body;
+  assert.equal(body.regard, 'same');
+  assert.equal(body.trust, 5);
+  assert.doesNotMatch(prompt(), /How far you trust them/);
+  assert.equal(await level(), undefined);
+  // warmer: one step up, told to the game, and known in the next line
+  reply('warmer');
+  body = (await say('I mended your net while you slept.')).body;
+  assert.equal(body.regard, 'warmer');
+  assert.equal(body.trust, 6);
+  assert.deepEqual(await level(), { level: 6, moved: 1, game_day: 3 });
+  body = (await say('And your oars.')).body;
+  assert.equal(body.trust, 7);
+  assert.match(prompt(), /How far you trust them, after all that has passed between you: 6 of 10/);
+  assert.ok(prompt().indexOf('How far you trust them') < prompt().indexOf('<player_said>'), 'the game speaks before the player does');
+  // fine words all day earn no more than two steps a day
+  body = (await say('And your roof.')).body;
+  assert.equal(body.regard, 'warmer');
+  assert.equal(body.trust, 7);
+  // fear and anger cost a step, and the day's count goes both ways
+  reply('afraid');
+  body = (await say('I know where you sleep.')).body;
+  assert.equal(body.trust, 6);
+  assert.deepEqual(await level(), { level: 6, moved: 1, game_day: 3 });
+  // a new day: the count starts again
+  reply('angry');
+  body = (await say('Your father was a thief.', { gameDay: 4 })).body;
+  assert.equal(body.trust, 5);
+  assert.deepEqual(await level(), { level: 5, moved: -1, game_day: 4 });
+  // a word that is no regard counts as same; a god is trusted through faith, not here
+  reply('adoring');
+  body = (await say('Hello again.', { gameDay: 4 })).body;
+  assert.equal(body.regard, 'same');
+  reply('warmer');
+  body = (await say('Rise.', { gameDay: 5 }, { speaker: 'thor' })).body;
+  assert.equal(body.regard, undefined);
+  assert.equal((await rows('SELECT COUNT(*) AS n FROM regards'))[0].n, 1);
+  // an older game gets the old answer
+  body = (await say('Hello.', { plan: undefined, gameDay: 6 })).body;
+  assert.equal(body.trust, undefined);
+  // the pieces by themselves: the ends hold, and the day's two steps
+  assert.deepEqual(movedRegard({ level: 10, game_day: 1, moved: 0 }, 'warmer', 1), { level: 10, moved: 1, changed: false });
+  assert.deepEqual(movedRegard({ level: 0, game_day: 1, moved: 0 }, 'colder', 1), { level: 0, moved: -1, changed: false });
+  assert.deepEqual(movedRegard(null, 'colder', 2), { level: 4, moved: -1, changed: true });
+  assert.deepEqual(movedRegard({ level: 3, game_day: 2, moved: -2 }, 'angry', 2), { level: 3, moved: -2, changed: false });
+  assert.deepEqual(movedRegard({ level: 3, game_day: 2, moved: -2 }, 'warmer', 2), { level: 4, moved: -1, changed: true });
+  // where the talks are remembered between sessions (this test's setting), the trust that grew out of them stays too
+  await post('/session/end', me);
+  assert.equal((await rows('SELECT COUNT(*) AS n FROM regards'))[0].n, 1);
 });
 
 test('a scene that is wrong is refused, and the pieces hold by themselves', async () => {

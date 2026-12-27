@@ -346,7 +346,7 @@ async function sessionPage(env, sessionId) {
 
   // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
   const none = () => ({ results: [] });
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -370,6 +370,7 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare("SELECT teller, title, origin, days, ending, game_day FROM sagas WHERE session_id = ? AND title != '' ORDER BY id DESC LIMIT 5").bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT npc_id, asker, steps, state, game_day FROM errands WHERE session_id = ? ORDER BY id DESC LIMIT 40').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT prayer_id, thought FROM prayer_echoes WHERE session_id = ?').bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT npc_id, about, level FROM regards WHERE session_id = ?').bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
 
@@ -390,6 +391,7 @@ async function sessionPage(env, sessionId) {
   const mindOf = new Map(minds.results.map((m) => [m.npc_id, m]));
   const talkWith = new Map(talks.results.map((t) => [t.npc_id, t.speaker]));
   const faithBy = byNpc(faith.results);
+  const regardsBy = byNpc(regards.results);
   const prayersBy = byNpc(prayers.results);
   const echoOf = new Map(echoes.results.map((e) => [e.prayer_id, e.thought]));
   const tellingsBy = byNpc(tellings.results);
@@ -426,6 +428,7 @@ async function sessionPage(env, sessionId) {
       ${coreList(n.core)}
       ${mind ? html`<p class="mind"><span class="who">Tenkjer no:</span><span class="tag chat">${mind.mood}</span> <span class="thought">${mind.thought}</span>
         <span class="dim">· dag ${mind.game_day} · ${ago(mind.updated_at)}</span></p>` : ''}
+      ${(regardsBy.get(n.npc_id) || []).length > 0 ? html`<p class="mind"><span class="who">Tillit etter samtalar:</span>${(regardsBy.get(n.npc_id) || []).map((r, i) => html`${i ? ' · ' : ''}${/^\d+$/.test(r.about) ? 'spelaren' : r.about} ${r.level}/10`)}</p>` : ''}
       ${beliefs.length > 0 ? html`<p class="mind"><span class="who">Tru:</span>${beliefs.map((f, i) => html`${i ? ' · ' : ''}${f.god} ${f.level}/10`)}</p>` : ''}
       ${holds.length > 0 ? html`<h2>Det ${n.name} har kome til å tru (${holds.length})</h2>
       <table>

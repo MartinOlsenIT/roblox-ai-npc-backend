@@ -39,6 +39,23 @@ export function readPlanScene(scene) {
   return { plan: scene.plan, places, people, folk, acts: scene.acts === true, eyes: true };
 }
 
+// How a line of a talk left them toward the one they talk with. It moves their trust in that one a step (regards), and the
+// game shows the player that it did. Most lines leave it as it was.
+export const REGARDS = ['same', 'warmer', 'colder', 'afraid', 'angry'];
+export const REGARD = { start: 5, perDay: 2 };
+
+// row: { level, game_day, moved } or null. Returns the new { level, moved }, and whether the level changed.
+export function movedRegard(row, regard, gameDay) {
+  const level = row ? row.level : REGARD.start;
+  const today = row && row.game_day === gameDay ? row.moved : 0;
+  const step = regard === 'warmer' ? 1 : REGARDS.includes(regard) && regard !== 'same' ? -1 : 0;
+  if (!step || Math.abs(today + step) > REGARD.perDay) return { level, moved: today, changed: false };
+  const next = Math.max(0, Math.min(10, level + step));
+  return { level: next, moved: today + step, changed: next !== level };
+}
+
+export const regardLine = (level) => `How far you trust them, after all that has passed between you: ${level} of 10 (5 is how one meets a stranger).`;
+
 export function npcReplyTool() {
   const text = (description) => ({ type: 'string', description });
   return {
@@ -50,6 +67,12 @@ export function npcReplyTool() {
       properties: {
         say: text('What you say out loud. One or two short sentences.'),
         action: { type: 'string', enum: REPLY_ACTIONS, description: 'refuse: you will not do what was asked of you. Otherwise none.' },
+        regard: {
+          type: 'string',
+          enum: REGARDS,
+          description: 'How this one line left you toward them. Nearly always same. warmer: they earned a little trust just now (a kindness, a kept word, an honest answer to a hard question). ' +
+            'colder: they lost some (rudeness, a lie you caught, a thing asked that shames you). afraid: they frightened you. angry: they wronged you. Fine words alone earn nothing.',
+        },
         then: {
           type: 'array',
           description: 'What you now do because of what was said, in order: no steps if you only stand and talk on, at most three. It is done at once, where all can see.',
@@ -77,7 +100,7 @@ export function npcReplyTool() {
           },
         },
       },
-      required: ['say', 'action', 'then'],
+      required: ['say', 'action', 'regard', 'then'],
       additionalProperties: false,
     },
   };
@@ -114,7 +137,7 @@ export function planLines({ scene, playerId, who, folk = [] }) {
 
 // The answer of a talk with a plan, made safe.
 export function sanitizeTalk(input, { scene, playerId, who, listeners, known }) {
-  const empty = { say: '', action: 'none', target: null, then: [] };
+  const empty = { say: '', action: 'none', target: null, then: [], regard: 'same' };
   if (!isPlainObject(input)) return empty;
   const action = REPLY_ACTIONS.includes(input.action) ? input.action : 'none';
   if (action === 'safety_break') return { ...empty, say: SAFETY_MESSAGE, action };
@@ -122,7 +145,7 @@ export function sanitizeTalk(input, { scene, playerId, who, listeners, known }) 
     scene: { ...scene, sees: [], people: scene.people.includes(who) ? scene.people : [...scene.people, who] },
     playerId, listeners, known, talk: { who },
   });
-  return { say: speechOnly(input.say), action, target: null, then };
+  return { say: speechOnly(input.say), action, target: null, then, regard: REGARDS.includes(input.regard) ? input.regard : 'same' };
 }
 
 const DEED_WORDS = {

@@ -298,3 +298,17 @@ CREATE TABLE IF NOT EXISTS errands (
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS errands_by_npc ON errands (session_id, npc_id, id);
+
+-- How far one villager trusts the one they have talked with (the newcomer, or an old man from the road): 0 to 10, 5 is how one
+-- meets a stranger. Moved a step at a time by how a line of a talk left them (errands.js), at most two steps a game day.
+-- A number only: nothing anybody wrote. Trust in a god is in faith.
+CREATE TABLE IF NOT EXISTS regards (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  about       TEXT NOT NULL,
+  level       INTEGER NOT NULL,
+  game_day    INTEGER NOT NULL,        -- the day it last moved
+  moved       INTEGER NOT NULL,        -- how far it has moved that day (-2 to 2)
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, npc_id, about)
+);

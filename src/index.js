@@ -39,7 +39,7 @@ import {
   reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, WHILE_HERE,
 } from './common.js';
 import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
-import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction } from './errands.js';
+import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine } from './errands.js';
 import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
 import { keeperOf, pageLines } from './book.js';
@@ -215,7 +215,7 @@ async function handleMessage(env, body, path) {
     await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).run();
   }
 
-  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows, goneRows, beliefRows, reputeRows, reputeBeliefRows, pageRow, thingRow] = await Promise.all([
+  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows, goneRows, beliefRows, reputeRows, reputeBeliefRows, pageRow, thingRow, regardRow] = await Promise.all([
     // (the list below ends with what this one has come to hold true)
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
@@ -239,7 +239,10 @@ async function handleMessage(env, body, path) {
     // (a keeper of the world's book knows the page they wrote last; and what the thing last judged of the one who speaks)
     env.DB.prepare("SELECT title, text, game_day FROM pages WHERE session_id = ? AND npc_id = ? AND text != '' ORDER BY id DESC LIMIT 1").bind(sessionId, npcId).first(),
     env.DB.prepare("SELECT verdict FROM gatherings WHERE session_id = ? AND kind = 'thing' AND about = ? AND state = 'over' ORDER BY id DESC LIMIT 1").bind(sessionId, aboutId).first(),
+    // (how far they trust the one who speaks, from the talks before; a god is trusted through faith instead)
+    env.DB.prepare('SELECT level, game_day, moved FROM regards WHERE session_id = ? AND npc_id = ? AND about = ?').bind(sessionId, npcId, aboutId).first().catch(() => null),
   ]);
+  const trusts = doing.plan && !isGod(aboutId);
 
   const memories = pickMemories(memoryRows.results.map(toMemory), {
     aboutId, today: scene.gameDay, limit: MEMORIES_SENT_TO_CLAUDE,
@@ -263,7 +266,7 @@ async function handleMessage(env, body, path) {
         made: madeOf(JSON.parse(npc.core)),
         names,
         plan: doing.plan ? planLines({ scene: planScene, playerId, who: aboutId, folk }) : null,
-        did: didLines(did, aboutId, namer({ playerId, names })),
+        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names }))],
         beliefs: [
           ...beliefLines(
             pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),
@@ -292,6 +295,9 @@ async function handleMessage(env, body, path) {
     : sanitizeReply(input, scene.targets, playerId);
   const then = reply.then || [];
   const nameOf = namer({ playerId, names });
+  // How the line left them moves their trust a step, at most two steps a game day.
+  const regard = trusts && reply.action !== 'safety_break' ? reply.regard || 'same' : 'same';
+  const trust = movedRegard(regardRow, regard, scene.gameDay);
   const now = Date.now();
 
   if (reply.action === 'safety_break') {
@@ -322,9 +328,15 @@ async function handleMessage(env, body, path) {
          (SELECT id FROM turns WHERE session_id = ? AND npc_id = ? ORDER BY id DESC LIMIT ?)`,
     ).bind(sessionId, npcId, sessionId, npcId, TURNS_KEPT),
     env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(now, sessionId),
+    ...(trust.changed ? [env.DB.prepare(
+      `INSERT INTO regards (session_id, npc_id, about, level, game_day, moved, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (session_id, npc_id, about) DO UPDATE SET level = excluded.level, game_day = excluded.game_day, moved = excluded.moved, updated_at = excluded.updated_at`,
+    ).bind(sessionId, npcId, aboutId, trust.level, scene.gameDay, trust.moved, now)] : []),
   ]);
   if (!doing.plan) return json(reply);
-  if (then.length === 0) return json({ say: reply.say, action: reply.action, target: null, then: [], errandId: null });
+  // (regard: how the line left them, for the game to show; trust: where it stands now, 0 to 10)
+  const felt = trusts ? { regard, trust: trust.level } : {};
+  if (then.length === 0) return json({ say: reply.say, action: reply.action, target: null, then: [], errandId: null, ...felt });
 
   // The plan is kept as an errand until the game says how it went. A new plan takes the place of the old one,
   // and of gossip that was never spoken. Word carried to a villager is told as any other gossip (/npc/told), and one who is
@@ -350,7 +362,7 @@ async function handleMessage(env, body, path) {
   const errand = done[2].results[0];
   carried.forEach((step, i) => { const row = done[3 + i].results[0]; if (row) step.tellId = row.id; });
 
-  return json({ say: reply.say, action: oldAction(reply), target: null, then, errandId: errand ? errand.id : null });
+  return json({ say: reply.say, action: oldAction(reply), target: null, then, errandId: errand ? errand.id : null, ...felt });
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +496,8 @@ async function handleSessionEnd(env, body, path) {
       env.DB.prepare('DELETE FROM tellings WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM prayers WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM prayer_echoes WHERE session_id = ?').bind(sessionId),
+      // (trust that grew out of talks nobody remembers any more goes with them)
+      env.DB.prepare('DELETE FROM regards WHERE session_id = ?').bind(sessionId),
     );
   }
   await env.DB.batch(statements);
