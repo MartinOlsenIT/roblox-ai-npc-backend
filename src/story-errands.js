@@ -100,9 +100,9 @@ export function storyErrandTool() {
   const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
   const say = {
     type: 'array',
-    description: `What is shown when this is done: no lines, or up to ${F.lines}. They carry the story: what was found, seen or said.`,
+    description: `What is shown AFTER this is done: no lines, or up to ${F.lines}. They carry the story: what was found, seen or answered. Never the asking.`,
     items: object({
-      who: text('Who speaks: your own name, a name from the list of people, or "" for the telling voice, which says what happened as a saga would.'),
+      who: text('Who speaks: a name from the list of people, your own name only where the newcomer stands before you again, or "" for the telling voice, which says what happened as a saga would.'),
       text: text(`The line, under ${F.line} characters. Plain words, no stage directions.`),
     }),
   };
@@ -123,8 +123,8 @@ export function storyErrandTool() {
     strict: true,
     input_schema: object({
       title: text(`The name of the errand, under ${F.title} characters.`),
-      blurb: text(`What is asked and why, as the village would tell it, under ${F.blurb} characters. The newcomer is "you".`),
-      told: text(`One sentence for the saga when it is done, beginning "You ", under ${F.told} characters.`),
+      blurb: text(`What is asked and why, told by the telling voice, under ${F.blurb} characters: you by your name, the newcomer as "you". Never "I" or "my".`),
+      told: text(`One sentence for the saga when it is done, beginning "You ", under ${F.told} characters. True whichever way it ended: what they did for you, not how it came out. You by your name, never "I" or "my".`),
       steps: {
         type: 'array',
         description: `One to ${F.steps} steps, in the order they are done.`,
@@ -145,7 +145,7 @@ export function storyErrandTool() {
             type: 'array',
             description: `For choice: two or ${F.options} things the newcomer can do. Otherwise no entries.`,
             items: object({
-              text: text(`What they do, under ${F.option} characters.`),
+              text: text(`What the newcomer does, under ${F.option} characters. Their own doing, possible whatever others did.`),
               say,
               ends,
             }),
@@ -184,6 +184,13 @@ export function buildErrandContent({ menu, gameDay, name, lines = [] }) {
     '- look: they search or look at something at a place, with a key.',
     '- deed: they do one of the deeds on the list. Most errands need none.',
     '- choice: only as the last step. The newcomer must choose between two or three things, and each has its own end. A good errand often ends in one.',
+    '',
+    'HOW IT IS TOLD. The newcomer first reads the title and the blurb: the telling voice says what you ask and why, with you by your name and the newcomer as "you"',
+    `("${q(name)} has ... and asks you to ..."). What you ask belongs there. The lines of a step are shown only AFTER that step is done, so they are what came of it:`,
+    'after a talk, what the one they talked with answered, in that one\'s own manner; after a search, what was found; never you sending them off.',
+    'Your own voice comes back only in a last step or an option where the newcomer stands before you again. Every option has at least one line, and its own end.',
+    'The options are things the newcomer does. The sentence for the saga (told) must be true whichever option is chosen, so it tells what they did for you and not how it ended.',
+    'Keep every name and every thing the same from the blurb to the last line: whose it is, where it was, who was seen.',
     '',
     `One to ${F.steps} steps. Use only ids and names from the lists below, spelled as they stand. Nobody and nowhere else exists for this errand.`,
     'Fields a step does not use are "" (or any, none, 1, no entries). Plain words only: no stage directions, no line breaks.',

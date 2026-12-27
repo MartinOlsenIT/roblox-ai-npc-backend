@@ -3,7 +3,7 @@
 //
 //   GAME_SECRET=... node support/errand-samples.mjs <base url of the backend> [name of the run]
 //
-// It makes its own save (s_errandsample, player "errandsample") and touches no other. The secret is read from the
+// It makes its own save (s_errandsample_<run>, player "errandsample_<run>") and touches no other. The secret is read from the
 // environment and never printed. Run it against a local `wrangler dev` to try a model without changing anything live:
 //   npx wrangler dev --var ERRAND_MODEL:<model id>
 import { writeFileSync } from 'node:fs';
@@ -12,7 +12,9 @@ const [base, run = 'run'] = process.argv.slice(2);
 const secret = process.env.GAME_SECRET;
 if (!base || !secret) { console.error('usage: GAME_SECRET=... node support/errand-samples.mjs <base url> [name of the run]'); process.exit(2); }
 
-const me = { sessionId: 's_errandsample', playerId: 'errandsample' };
+// (a save of its own for each run, so that two runs start from the same)
+const tag = run.replace(/[^A-Za-z0-9]/g, '').slice(0, 20) || 'run';
+const me = { sessionId: `s_errandsample_${tag}`, playerId: `errandsample_${tag}` };
 const post = async (path, body) => {
   const started = Date.now();
   const r = await fetch(base.replace(/\/$/, '') + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-game-secret': secret }, body: JSON.stringify(body) });
@@ -72,6 +74,6 @@ for (const name of ['Sigrid', 'Hallvard', 'Gudrun']) {
   out.errands.push({ from: name, status: r.status, seconds: Math.round(r.ms / 100) / 10, wroteWith: d.wroteWith, microUsd: d.microUsd, error: d.error, why: d.why, errand: d.errand });
   console.log(`${name}: ${r.status} in ${Math.round(r.ms / 100) / 10} s${d.errand ? `, "${d.errand.title}"` : ''}`);
 }
-const file = `errand-samples-${run.replace(/[^A-Za-z0-9_-]/g, '')}.json`;
+const file = `errand-samples-${tag}.json`;
 writeFileSync(file, JSON.stringify(out, null, 1));
 console.log('written to', file);
