@@ -39,7 +39,7 @@ import {
   reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, WHILE_HERE,
 } from './common.js';
 import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
-import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine, regardUpsert } from './errands.js';
+import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine, regardUpsert, boundLines } from './errands.js';
 import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
 import { keeperOf, pageLines } from './book.js';
@@ -252,7 +252,7 @@ async function handleMessage(env, body, path) {
   // Whom one can fetch or carry word to: the living, and only those the game says are in the world now.
   const folk = otherPeople(nameRows.results, npcId, goneRows.results, scene.gameDay)
     .filter((p) => !p.gone && (doing.folk === null || doing.folk.includes(p.id)));
-  const planScene = { ...scene, places: doing.places, people: doing.people, acts: doing.acts, eyes: doing.eyes, cries: doing.cries };
+  const planScene = { ...scene, places: doing.places, people: doing.people, acts: doing.acts, eyes: doing.eyes, cries: doing.cries, bound: doing.bound };
 
   const history = turnsToMessages(turnRows.results.reverse());
   // Only the first line of a talk can be an answer to what the character called out.
@@ -266,7 +266,7 @@ async function handleMessage(env, body, path) {
         made: madeOf(JSON.parse(npc.core)),
         names,
         plan: doing.plan ? planLines({ scene: planScene, playerId, who: aboutId, folk }) : null,
-        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names }))],
+        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound)],
         beliefs: [
           ...beliefLines(
             pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),
@@ -296,7 +296,7 @@ async function handleMessage(env, body, path) {
   const then = reply.then || [];
   const nameOf = namer({ playerId, names });
   // How the line left them moves their trust a step, at most two steps a game day.
-  const regard = trusts && reply.action !== 'safety_break' ? reply.regard || 'same' : 'same';
+  const regard = trusts && reply.action !== 'safety_break' && !doing.bound ? reply.regard || 'same' : 'same';
   const trust = movedRegard(regardRow, regard, scene.gameDay);
   const now = Date.now();
 
@@ -322,7 +322,7 @@ async function handleMessage(env, body, path) {
     ...(opening ? [addTurn(env, sessionId, npcId, 'opener', opening, now)] : []),
     addTurn(env, sessionId, npcId, 'player', withDid(message, did), now),
     // (what they then did stands with what they said, so that they know it in the next line and in the memory of the talk)
-    addTurn(env, sessionId, npcId, 'npc', (reply.say || '...') + (then.length ? ` (I set out to ${planWords(then, nameOf, aboutId)}. It is not done yet.)` : ''), now),
+    addTurn(env, sessionId, npcId, 'npc', (reply.say || '...') + (then.length ? ` (I set out to ${planWords(then, nameOf, aboutId)}. It is not done yet.)` : '') + (doing.bound ? ' (A power held my mind as I spoke: this was not my will.)' : ''), now),
     env.DB.prepare(
       `DELETE FROM turns WHERE session_id = ? AND npc_id = ? AND id NOT IN
          (SELECT id FROM turns WHERE session_id = ? AND npc_id = ? ORDER BY id DESC LIMIT ?)`,
@@ -346,7 +346,7 @@ async function handleMessage(env, body, path) {
     env.DB.prepare(
       `INSERT INTO errands (session_id, npc_id, asker, steps, state, game_day, created_at)
        SELECT ?, ?, ?, ?, 'open', ?, ? ${WHILE_HERE} RETURNING id`,
-    ).bind(sessionId, npcId, aboutId, JSON.stringify(keptSteps(then)), scene.gameDay, now, sessionId),
+    ).bind(sessionId, npcId, aboutId, JSON.stringify(keptSteps(then, doing.bound)), scene.gameDay, now, sessionId),
     ...carried.map((step) => env.DB.prepare(
       `INSERT INTO tellings (session_id, speaker, listener, about, note, say, reply, importance, created_at)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? ${WHILE_HERE} RETURNING id`,

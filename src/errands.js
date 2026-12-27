@@ -28,7 +28,7 @@ export const REPLY_ACTIONS = ['none', 'refuse', 'safety_break'];
 
 // The scene of a talk, from a game that can carry out a plan. null: the scene is wrong. undefined fields stay out.
 export function readPlanScene(scene) {
-  if (scene.plan === undefined) return { plan: false, places: [], people: [], folk: null, acts: false, eyes: false, cries: false };
+  if (scene.plan === undefined) return { plan: false, places: [], people: [], folk: null, acts: false, eyes: false, cries: false, bound: '' };
   if (typeof scene.plan !== 'boolean') return null;
   const list = (value, max) => (Array.isArray(value) && value.length <= max && value.every(validateId) ? [...new Set(value)] : null);
   const places = scene.places === undefined ? [] : list(scene.places, MIND_LIMITS.listMax);
@@ -37,8 +37,23 @@ export function readPlanScene(scene) {
   if (!places || !people || (scene.folk !== undefined && !folk)) return null;
   if (scene.acts !== undefined && typeof scene.acts !== 'boolean') return null;
   if (scene.cries !== undefined && typeof scene.cries !== 'boolean') return null;
-  return { plan: scene.plan, places, people, folk, acts: scene.acts === true, eyes: true, cries: scene.cries === true };
+  // (bound: a power holds this one's mind. The game sets it after its own check of that power; it is never read out of what was typed.
+  // A key from a newer game is not a binding.)
+  if (scene.bound !== undefined && typeof scene.bound !== 'string') return null;
+  return { plan: scene.plan, places, people, folk, acts: scene.acts === true, eyes: true, cries: scene.cries === true, bound: BOUNDS.includes(scene.bound) ? scene.bound : '' };
 }
+
+// A power that holds a mind: the gaze of the blood, or a god's will. Then they do what they are told, and cannot refuse.
+export const BOUNDS = ['blood', 'god'];
+const BOUND_BY = {
+  blood: 'The one before you has looked into you, and their gaze has taken hold of your mind',
+  god: 'The god before you has laid their will on your mind',
+};
+export const boundLines = (bound) => (BOUNDS.includes(bound) ? [
+  `A POWER HOLDS YOUR MIND. ${BOUND_BY[bound]}: your will is not your own. What they now tell you to do, you do at once, if there is a step for it. ` +
+    'You cannot refuse, bargain, delay, lie, flee or cry out, and the action is never "refuse". You speak little and flatly, as one who walks in sleep; ' +
+    'you do not argue and you do not ask why. What there is no step for you cannot do: then you only stand. Some part of you knows this is not your will, and cannot stop it.',
+] : []);
 
 // How a line of a talk left them toward the one they talk with. It moves their trust in that one a step (regards), and the
 // game shows the player that it did. Most lines leave it as it was.
@@ -63,6 +78,7 @@ export const regardUpsert = (env, sessionId, npcId, about, trust, gameDay, now) 
 // A word kept or broken is a deed, and it moves trust as a line of talk does: the one they waited for never came (colder),
 // or came as they said they would (warmer). Returns the regard, or null where the errand says nothing of the asker's word.
 export function errandRegard(steps, state) {
+  if (boundOf(steps)) return 'afraid';
   if (state === 'stood_up') return 'colder';
   if (state === 'done' && steps.some((s) => s.do === 'wait')) return 'warmer';
   return null;
@@ -101,7 +117,8 @@ export function npcReplyTool() {
                   'talk_to: go to the villager in "with" and say the words in "say" to them (carrying word). stroll: go to the place in "at". ' +
                   'work, rest, go_home, hide: leave this talk for that. kneel: go down on your knees where you stand. flee: run from them. ' +
                   'attack: go at the one in "with" with your fists. act: do the deed in "deed" to the one in "with". ' +
-                  'cry_out: shout for help, with the words in "say"; only where you are told that you can.',
+                  'cry_out: shout for help, with the words in "say"; only where you are told that you can. ' +
+                  'kill: only when a power holds your mind and they tell you to kill: go to the villager in "with" and strike until they are dead.',
               },
               at: text('One of the places you can go to, or "here".'),
               with: text('The id of the person the step is about, from the lists you are given. Otherwise "nobody".'),
@@ -147,7 +164,9 @@ export function planLines({ scene, playerId, who, folk = [] }) {
       'What would shame you, endanger you, cost you dear or harm another you weigh against who is asking and what you hold them to be. Nobody talks you into what you would never do.',
     '- If you refuse, the action is "refuse" and "then" is empty, unless you walk away from them (go_home, work, flee) or answer with your hands.',
     '- Most answers in a talk need no step at all: then "then" is empty and you stand and talk on.',
-    ...(scene.cries ? ['- You can cry out for help (the step "cry_out"): everybody within hearing hears it and those who dare come running. ' +
+    ...(scene.bound ? ['- Held as your mind is: if they tell you to kill somebody, the step is "kill" with that villager in "with" (one of the villagers listed here). ' +
+      'If they tell you to hurt somebody without killing, it is "attack". Whatever else they tell you, you choose the step that does it.'] : []),
+    ...(scene.cries && !scene.bound ? ['- You can cry out for help (the step "cry_out"): everybody within hearing hears it and those who dare come running. ' +
       'It is for real fear or real wrong, when they threaten you, lay hands on you or will not leave you be. Nobody cries out over hard words alone.'] : []),
   ];
 }
@@ -162,6 +181,7 @@ export function sanitizeTalk(input, { scene, playerId, who, listeners, known }) 
     scene: { ...scene, sees: [], people: scene.people.includes(who) ? scene.people : [...scene.people, who] },
     playerId, listeners, known, talk: { who },
   });
+  if (scene.bound) return { say: speechOnly(input.say), action: 'none', target: null, then, regard: 'same' };
   return { say: speechOnly(input.say), action, target: null, then, regard: REGARDS.includes(input.regard) ? input.regard : 'same' };
 }
 
@@ -181,6 +201,7 @@ export function stepWords(step, nameOf, asker = null) {
     case 'lead': return `show ${them} the way to ${place}`;
     case 'fetch': return `fetch ${them}`;
     case 'cry_out': return 'cry out for help';
+    case 'kill': return `kill ${them}`;
     case 'talk_to': return `carry word to ${them}`;
     case 'stroll': return place ? `go to ${place}` : 'walk off';
     case 'work': return 'go back to my work';
@@ -198,7 +219,9 @@ export function stepWords(step, nameOf, asker = null) {
 export const planWords = (steps, nameOf, asker = null) => steps.map((s) => stepWords(s, nameOf, asker)).filter(Boolean).join(', then ');
 
 // What is kept of a plan: keys only, so that it can outlive the talk it came from.
-export const keptSteps = (steps) => steps.map((s) => ({ do: s.do, at: s.at || null, with: s.with || null, ...(s.deed ? { deed: s.deed } : {}) }));
+// (bound: the power that held their mind when they set out, kept with the first step)
+export const keptSteps = (steps, bound = '') => steps.map((s, i) => ({ do: s.do, at: s.at || null, with: s.with || null, ...(s.deed ? { deed: s.deed } : {}), ...(bound && i === 0 ? { bound } : {}) }));
+export const boundOf = (steps) => (steps[0] && BOUNDS.includes(steps[0].bound) ? steps[0].bound : '');
 
 export function readKept(text) {
   try {
@@ -212,6 +235,10 @@ export function errandLines(errand, nameOf) {
   if (!errand) return [];
   const words = planWords(errand.steps, nameOf, errand.asker);
   if (!words) return [];
+  if (boundOf(errand.steps)) {
+    return [`A power holds your mind: ${nameOf(errand.asker)} has told you to ${words}, and you are about it now. You cannot turn from it until it is done, ` +
+      'whatever you feel: your steps here are for afterwards.'];
+  }
   return [
     `A little while ago you told ${nameOf(errand.asker)} that you would ${words}. You are about that now, and you mean to see it through: ` +
       'your steps here are for afterwards, unless something graver has happened in front of you.',
@@ -223,6 +250,12 @@ export function errandMemory(errand, state, nameOf) {
   const words = planWords(errand.steps, nameOf, errand.asker);
   if (!words) return null;
   const who = nameOf(errand.asker);
+  // (done under a power that held their mind: it is remembered as that, and it weighs)
+  if (boundOf(errand.steps)) {
+    const killing = errand.steps.some((s) => s.do === 'kill');
+    if (state === 'done') return { eventType: 'was_bound', mood: 'afraid', importance: killing ? 10 : 8, note: `My mind was taken hold of by ${who}, who made me ${words}. I did it. My own hands did it, and I could not stop them.` };
+    return { eventType: 'was_bound', mood: 'afraid', importance: 7, note: `My mind was taken hold of by ${who}, who sent me to ${words}. It came to nothing, but I could not have stopped myself.` };
+  }
   // (a cry for help is no word given: it is remembered as what it was, however the rest went)
   if (errand.steps.some((s) => s.do === 'cry_out')) return { eventType: 'cried_out', mood: 'afraid', importance: 6, note: `I cried out for help against ${who}, so that all could hear.` };
   if (state === 'done') return { eventType: 'kept_word', mood: 'calm', importance: 4, note: `I told ${who} that I would ${words}, and I did.` };

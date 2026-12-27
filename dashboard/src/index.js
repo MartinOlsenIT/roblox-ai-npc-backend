@@ -300,6 +300,8 @@ function errandStepNn(step, whoIs) {
     case 'wait': return at ? `vente på ${who} ved ${at}` : `vente her på ${who}`;
     case 'lead': return `vise ${who} vegen til ${at}`;
     case 'fetch': return `hente ${who}`;
+    case 'cry_out': return 'rope om hjelp';
+    case 'kill': return `drepe ${who}`;
     case 'talk_to': return `gå med bod til ${who}`;
     case 'stroll': return at ? `gå til ${at}` : 'gå sin veg';
     case 'work': return 'gå tilbake til arbeidet';
@@ -316,7 +318,9 @@ function errandStepNn(step, whoIs) {
 function errandNn(text, whoIs) {
   try {
     const steps = JSON.parse(text);
-    return Array.isArray(steps) ? steps.filter((s) => s && typeof s === 'object').map((s) => errandStepNn(s, whoIs)).join(', så ') : '';
+    if (!Array.isArray(steps)) return '';
+    const bound = steps[0] && typeof steps[0] === 'object' && (steps[0].bound === 'blood' || steps[0].bound === 'god') ? 'under tvang: ' : '';
+    return bound + steps.filter((s) => s && typeof s === 'object').map((s) => errandStepNn(s, whoIs)).join(', så ');
   } catch { return ''; }
 }
 const GATHER_WORDS = { thing: 'ting', burial: 'gravferd', feast: 'gilde' };

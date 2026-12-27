@@ -464,7 +464,7 @@ const spoken = (text, max = MIND_LIMITS.spokenMax) => cutAtWord(
 );
 
 // What somebody does because of a talk, beyond what one does of a day (errands.js says when).
-export const TALK_STEPS = ['follow', 'wait', 'lead', 'fetch', 'cry_out'];
+export const TALK_STEPS = ['follow', 'wait', 'lead', 'fetch', 'cry_out', 'kill'];
 
 // The steps of a plan, made safe: only places, people and deeds that are really there.
 // "talk" is set when the plan comes out of a talk: {who: the one spoken with}. Then one may also follow them, wait for
@@ -488,7 +488,9 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
       else if (raw.do === 'lead' && at) steps.push({ do: 'lead', ...plain, at });
       else if (raw.do === 'fetch' && known.includes(partner) && partner !== talk.who) steps.push({ do: 'fetch', ...plain, with: partner });
       // (a cry for help: only where the game can carry it, and it is about the one spoken with)
-      else if (raw.do === 'cry_out' && scene.cries) steps.push({ do: 'cry_out', ...plain });
+      else if (raw.do === 'cry_out' && scene.cries && !scene.bound) steps.push({ do: 'cry_out', ...plain });
+      // (a killing: only one whose mind a power holds, as the game has said, and only a living villager; never the one who binds them)
+      else if (raw.do === 'kill' && scene.bound && known.includes(partner) && partner !== talk.who) steps.push({ do: 'kill', ...plain, with: partner });
       continue;
     }
     if (!STEPS.includes(raw.do)) continue;

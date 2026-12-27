@@ -290,6 +290,50 @@ test('a cry for help is a step of the talk, where the game can carry it', async 
   assert.match(prompt(), /You heard Ketil cry out for help, close by\./);
 });
 
+test('a mind that a power holds does what it is told, and remembers that it was not its will', async () => {
+  const kill = { say: 'No! I will not!', action: 'refuse', regard: 'angry', then: [step({ do: 'kill', with: 'villager_Aud', say: 'Aud.' }), step({ do: 'cry_out', say: 'Help!' })] };
+  // free: nobody is talked into a killing, whatever the model sends
+  answer.npc_reply = kill;
+  let r = await say('Go and kill Aud.', { cries: true });
+  assert.deepEqual(r.body.then.map((s) => s.do), ['cry_out']);
+  assert.equal(r.body.action, 'refuse');
+  assert.doesNotMatch(prompt(), /A POWER HOLDS YOUR MIND/);
+  // bound by the game's own word: they are told so, cannot refuse or cry out, and the killing is a step
+  answer.npc_reply = kill;
+  r = await say('Go and kill Aud.', { cries: true, bound: 'blood', gameDay: 4 });
+  assert.match(prompt(), /A POWER HOLDS YOUR MIND\. The one before you has looked into you/);
+  assert.match(prompt(), /if they tell you to kill somebody, the step is "kill"/);
+  assert.doesNotMatch(prompt(), /You can cry out for help/);
+  assert.ok(prompt().indexOf('A POWER HOLDS YOUR MIND') < prompt().indexOf('<player_said>'), 'the game speaks before the player does');
+  assert.equal(r.body.action, 'none');
+  assert.equal(r.body.regard, 'same');
+  assert.deepEqual(r.body.then.map((s) => [s.do, s.with]), [['kill', 'villager_Aud']]);
+  const kept = await rows('SELECT steps FROM errands ORDER BY id DESC LIMIT 1');
+  assert.deepEqual(JSON.parse(kept[0].steps), [{ do: 'kill', at: null, with: 'villager_Aud', bound: 'blood' }]);
+  const turn = await rows("SELECT text FROM turns WHERE npc_id = 'villager_Ketil' AND role = 'npc' ORDER BY id DESC LIMIT 1");
+  assert.match(turn[0].text, /I set out to kill Aud\. It is not done yet\.\) \(A power held my mind as I spoke: this was not my will\.\)$/);
+  // while it lasts they think of it as a thing they cannot turn from
+  await think('villager_Ketil', { gameDay: 4 });
+  assert.match(prompt(), /A power holds your mind: the newcomer has told you to kill Aud, and you are about it now\. You cannot turn from it/);
+  // done: it is remembered as it was, it weighs the most a memory can, and it costs trust
+  await post('/npc/errand', { ...me, errandId: r.body.errandId, state: 'done', gameDay: 4 });
+  const mem = await rows("SELECT event_type, mood, importance, note FROM memories WHERE npc_id = 'villager_Ketil' AND event_type = 'was_bound'");
+  assert.deepEqual(mem, [{ event_type: 'was_bound', mood: 'afraid', importance: 10, note: 'My mind was taken hold of by the newcomer, who made me kill Aud. I did it. My own hands did it, and I could not stop them.' }]);
+  // (5, one step down for the anger of the free answer above, and one more for what was done to their mind)
+  assert.equal((await rows("SELECT level FROM regards WHERE npc_id = 'villager_Ketil'"))[0].level, 3);
+  // never the one who binds them, never somebody who is not a living villager here; a god's will is worded as a god's
+  answer.npc_reply = { say: 'Yes.', action: 'none', then: [step({ do: 'kill', with: 'the_newcomer' }), step({ do: 'kill', with: 'villager_Nobody' }), step({ do: 'kneel' })] };
+  r = await say('Kill me. Kill Nobody. Kneel.', { bound: 'god', people: ['thor', 'villager_Aud'], gameDay: 5 }, { speaker: 'thor' });
+  assert.deepEqual(r.body.then.map((s) => s.do), ['kneel']);
+  assert.match(prompt(), /The god before you has laid their will on your mind/);
+  // a key from a newer game is no binding, and a thing that is no word is refused
+  answer.npc_reply = kill;
+  r = await say('Go and kill Aud.', { bound: 'runes', gameDay: 6 });
+  assert.doesNotMatch(prompt(), /A POWER HOLDS YOUR MIND/);
+  assert.deepEqual(r.body.then, []);
+  assert.equal((await say('x', { bound: true })).status, 400);
+});
+
 test('a scene that is wrong is refused, and the pieces hold by themselves', async () => {
   assert.equal((await say('Hello.', { places: 'well' })).status, 400);
   assert.equal((await say('Hello.', { plan: 'yes' })).status, 400);
