@@ -9,7 +9,7 @@
 //
 // The game decides who may act as a god. These routes trust the game secret.
 
-import { pickMemories, namer, madeOf } from './lib.js';
+import { pickMemories, namer, madeOf, isGod } from './lib.js';
 import {
   json, badRequest, logSecurity, loadNpc, toMemory, limitsFrom,
   takeAllowance, askCharacter, spendThisMonth, WHILE_HERE,
@@ -21,7 +21,7 @@ import {
   answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord, guestIn,
 } from './minds.js';
 import { deedMemory } from './deeds.js';
-import { ERRAND, errandLines, errandMemory, readKept, validateErrandReport } from './errands.js';
+import { ERRAND, errandLines, errandMemory, readKept, validateErrandReport, errandRegard, movedRegard, regardUpsert } from './errands.js';
 import { standingOf, reputeLines, reputeStatements } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
 import { GODS } from './world.js';
@@ -607,7 +607,15 @@ export async function handleErrand(env, body, path) {
     ...(m ? [remember(env, sessionId, row.npc_id, { source: 'game', about: row.asker, eventType: m.eventType, mood: m.mood, importance: m.importance, note: m.note, gameDay }, ERRAND_OPEN, row.id)] : []),
     env.DB.prepare("UPDATE errands SET state = ? WHERE id = ? AND state = 'open' RETURNING id").bind(state, row.id),
   ]);
-  return json({ recorded: results.at(-1).results.length > 0, npcId: row.npc_id });
+  const recorded = results.at(-1).results.length > 0;
+  // A word kept or broken moves how far they trust the one it was given to (not a god: that is faith).
+  const regard = recorded && !isGod(row.asker) ? errandRegard(readKept(row.steps), state) : null;
+  if (regard) {
+    const was = await env.DB.prepare('SELECT level, game_day, moved FROM regards WHERE session_id = ? AND npc_id = ? AND about = ?').bind(sessionId, row.npc_id, row.asker).first();
+    const trust = movedRegard(was, regard, gameDay);
+    if (trust.changed) await regardUpsert(env, sessionId, row.npc_id, row.asker, trust, gameDay, Date.now()).run();
+  }
+  return json({ recorded, npcId: row.npc_id });
 }
 
 // Only while the player is here: nobody can read or change a sleeping world.

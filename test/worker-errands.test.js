@@ -145,7 +145,7 @@ test('a new plan takes the place of the old one, and a refusal leaves none', asy
   assert.equal(first.body.action, 'follow', 'an older game still sees the one action it knows');
   answer.npc_reply = { say: 'No. I stay where I am.', action: 'refuse', then: [step({ do: 'watch' }), step({ do: 'stroll' })] };
   const second = await say('Then go and hide in the smithy.');
-  assert.deepEqual(second.body, { say: 'No. I stay where I am.', action: 'refuse', target: null, then: [], errandId: null, regard: 'same', trust: 5 });
+  assert.deepEqual(second.body, { say: 'No. I stay where I am.', action: 'refuse', target: null, then: [], errandId: null, regard: 'same', trust: 5, moved: false });
   answer.npc_reply = { say: 'Very well, the smithy.', action: 'none', then: [step({ do: 'stroll', at: 'the_smithy' })] };
   await say('Please.');
   assert.deepEqual((await rows('SELECT state FROM errands ORDER BY id')).map((e) => e.state), ['dropped', 'open']);
@@ -233,6 +233,18 @@ test('a talk moves how far they trust the one they talk with, a step at a time',
   body = (await say('Your father was a thief.', { gameDay: 4 })).body;
   assert.equal(body.trust, 5);
   assert.deepEqual(await level(), { level: 5, moved: -1, game_day: 4 });
+  assert.equal(body.moved, true);
+  // a word broken is a deed: the one they waited for never came, and it costs a step; one who came earns one
+  answer.npc_reply = { say: 'I will wait by the boats.', action: 'none', regard: 'same', then: [step({ do: 'wait', at: 'boathouse' })] };
+  body = (await say('Wait for me at the boathouse.', { gameDay: 6 })).body;
+  assert.equal(body.moved, false);
+  await post('/npc/errand', { ...me, errandId: body.errandId, state: 'stood_up', gameDay: 6 });
+  assert.deepEqual(await level(), { level: 4, moved: -1, game_day: 6 });
+  await post('/npc/errand', { ...me, errandId: body.errandId, state: 'stood_up', gameDay: 6 });
+  assert.equal((await level()).level, 4, 'reported twice, it counts once');
+  body = (await say('Wait for me at the boathouse, I will come this time.', { gameDay: 7 })).body;
+  await post('/npc/errand', { ...me, errandId: body.errandId, state: 'done', gameDay: 7 });
+  assert.deepEqual(await level(), { level: 5, moved: 1, game_day: 7 });
   // a word that is no regard counts as same; a god is trusted through faith, not here
   reply('adoring');
   body = (await say('Hello again.', { gameDay: 4 })).body;

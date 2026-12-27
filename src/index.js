@@ -39,7 +39,7 @@ import {
   reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, WHILE_HERE,
 } from './common.js';
 import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
-import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine } from './errands.js';
+import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine, regardUpsert } from './errands.js';
 import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
 import { keeperOf, pageLines } from './book.js';
@@ -328,14 +328,11 @@ async function handleMessage(env, body, path) {
          (SELECT id FROM turns WHERE session_id = ? AND npc_id = ? ORDER BY id DESC LIMIT ?)`,
     ).bind(sessionId, npcId, sessionId, npcId, TURNS_KEPT),
     env.DB.prepare('UPDATE sessions SET last_seen = ? WHERE id = ?').bind(now, sessionId),
-    ...(trust.changed ? [env.DB.prepare(
-      `INSERT INTO regards (session_id, npc_id, about, level, game_day, moved, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (session_id, npc_id, about) DO UPDATE SET level = excluded.level, game_day = excluded.game_day, moved = excluded.moved, updated_at = excluded.updated_at`,
-    ).bind(sessionId, npcId, aboutId, trust.level, scene.gameDay, trust.moved, now)] : []),
+    ...(trust.changed ? [regardUpsert(env, sessionId, npcId, aboutId, trust, scene.gameDay, now)] : []),
   ]);
   if (!doing.plan) return json(reply);
   // (regard: how the line left them, for the game to show; trust: where it stands now, 0 to 10)
-  const felt = trusts ? { regard, trust: trust.level } : {};
+  const felt = trusts ? { regard, trust: trust.level, moved: trust.changed } : {};
   if (then.length === 0) return json({ say: reply.say, action: reply.action, target: null, then: [], errandId: null, ...felt });
 
   // The plan is kept as an errand until the game says how it went. A new plan takes the place of the old one,

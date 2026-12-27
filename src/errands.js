@@ -54,6 +54,19 @@ export function movedRegard(row, regard, gameDay) {
   return { level: next, moved: today + step, changed: next !== level };
 }
 
+export const regardUpsert = (env, sessionId, npcId, about, trust, gameDay, now) => env.DB.prepare(
+  `INSERT INTO regards (session_id, npc_id, about, level, game_day, moved, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+   ON CONFLICT (session_id, npc_id, about) DO UPDATE SET level = excluded.level, game_day = excluded.game_day, moved = excluded.moved, updated_at = excluded.updated_at`,
+).bind(sessionId, npcId, about, trust.level, gameDay, trust.moved, now);
+
+// A word kept or broken is a deed, and it moves trust as a line of talk does: the one they waited for never came (colder),
+// or came as they said they would (warmer). Returns the regard, or null where the errand says nothing of the asker's word.
+export function errandRegard(steps, state) {
+  if (state === 'stood_up') return 'colder';
+  if (state === 'done' && steps.some((s) => s.do === 'wait')) return 'warmer';
+  return null;
+}
+
 export const regardLine = (level) => `How far you trust them, after all that has passed between you: ${level} of 10 (5 is how one meets a stranger).`;
 
 export function npcReplyTool() {
