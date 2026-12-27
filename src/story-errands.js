@@ -1,0 +1,328 @@
+// Errands a villager makes up for the story screen: a small story of one to three steps, written by the AI in a fixed form
+// that the game can run and judge by itself. "The AI makes it up, the game decides": the game sends the menu of what an
+// errand may use (people who live, places that are there, deeds, standings, news keys), and nothing comes back that is not
+// on that menu. The game checks it once more on its side and may still turn it down.
+//
+// Pure functions only (the request, the tool, the words for the AI, the sanitizer). The route is in story-routes.js.
+
+import { validateId, isInt, isPlainObject, cleanText, noTags } from './lib.js';
+
+// The sizes are the game's own (StoryWeave.LIMITS). The game cuts again, so these only keep a cut from landing mid-word there.
+export const ERRAND_FORM = {
+  title: 60, blurb: 260, told: 200, goal: 80, hint: 200, press: 30, prompt: 140, option: 90, line: 220,
+  steps: 3, lines: 3, options: 3, count: 3, adds: 2,
+};
+// room: tokens for one errand. tries: asked-for errands per player in a real day (the game asks for one a game day, and
+// again only when one was turned down).
+export const ERRAND = { room: 2500, tries: 24, people: 12, places: 60, standings: 20, keys: 10, behind: 8, before: 8, memories: 8 };
+
+export const ERRAND_KINDS = ['go', 'talk', 'watch', 'look', 'deed', 'choice'];
+const MOVES = [-2, -1, 1];
+
+// What the village hears, by the game's key: told to the AI so that it can pick one. The sentence itself is the game's.
+const NEWS_WORDS = {
+  good_turn: 'the village hears that the newcomer did you a good turn',
+  fell_out: 'the village hears that you and the newcomer have fallen out',
+  after_dark: 'the village hears that the newcomer was out after dark on an errand for you, and came back alive',
+  found: 'the village hears that the newcomer found what you had been looking for',
+};
+const DEED_WORDS = { fed: 'the newcomer drinks blood from a living person (only one of the blood can; ask it only if you know what they are)' };
+
+const fail = (error) => ({ ok: false, error });
+const KEY = /^[A-Za-z0-9_:]{1,48}$/;
+const NAME = /^[\p{L}][\p{L} '-]{0,39}$/u;
+const list = (v, most) => (Array.isArray(v) ? v.slice(0, most) : null);
+
+// POST /story/errand { sessionId, playerId, npcId, gameDay, menu }
+export function validateErrandAsk(body) {
+  if (!isPlainObject(body)) return fail('body must be an object');
+  const { sessionId, playerId, npcId, gameDay, menu } = body;
+  if (!validateId(sessionId)) return fail('bad sessionId');
+  if (!validateId(playerId)) return fail('bad playerId');
+  if (!validateId(npcId)) return fail('bad npcId');
+  if (!isInt(gameDay, 0, 10_000_000)) return fail('bad gameDay');
+  if (!isPlainObject(menu) || !isPlainObject(menu.from)) return fail('bad menu');
+  if (typeof menu.from.name !== 'string' || !NAME.test(menu.from.name)) return fail('bad asker');
+
+  const people = [];
+  for (const p of list(menu.people, ERRAND.people) || []) {
+    if (!isPlainObject(p) || typeof p.name !== 'string' || !NAME.test(p.name)) return fail('bad person');
+    people.push({ name: p.name, trade: cleanText(p.trade, 40) });
+  }
+  const places = [];
+  for (const p of list(menu.places, ERRAND.places) || []) {
+    if (!isPlainObject(p) || typeof p.id !== 'string' || !KEY.test(p.id)) return fail('bad place');
+    places.push({ id: p.id, what: cleanText(p.what, 80) });
+  }
+  if (places.length === 0) return fail('no places');
+  const standings = [];
+  for (const s of list(menu.standings, ERRAND.standings) || []) {
+    if (!isPlainObject(s) || typeof s.id !== 'string' || !KEY.test(s.id)) return fail('bad standing');
+    standings.push({ id: s.id, name: cleanText(s.name, 40), text: cleanText(s.text, 120) });
+  }
+  const keys = (v) => (list(v, ERRAND.keys) || []).filter((k) => typeof k === 'string' && KEY.test(k));
+  const sentences = (v, most, max) => (list(v, most) || []).map((s) => cleanText(s, max)).filter(Boolean);
+  const from = menu.from;
+  const player = isPlainObject(menu.player) ? menu.player : {};
+
+  return {
+    ok: true,
+    value: {
+      sessionId, playerId, npcId, gameDay,
+      menu: {
+        from: { name: from.name, trade: cleanText(from.trade, 40), role: cleanText(from.role, 60), temper: cleanText(from.temper, 60), faith: cleanText(from.faith, 60) },
+        mortal: player.mortal !== false,
+        night: player.time === 'night',
+        people, places, standings,
+        deeds: keys(menu.deeds), news: keys(menu.news),
+        // (the game's own sentences of the hand-written chapters; and titles the AI itself wrote earlier, which are names and no more)
+        behind: sentences(menu.behind, ERRAND.behind, 200),
+        before: sentences(menu.before, ERRAND.before, ERRAND_FORM.title),
+      },
+    },
+  };
+}
+
+// POST /story/errand/judged { sessionId, playerId, errandId, taken, why }
+export function validateErrandJudged(body) {
+  if (!isPlainObject(body)) return fail('body must be an object');
+  const { sessionId, playerId, errandId, taken } = body;
+  if (!validateId(sessionId)) return fail('bad sessionId');
+  if (!validateId(playerId)) return fail('bad playerId');
+  if (!isInt(errandId, 1, Number.MAX_SAFE_INTEGER)) return fail('bad errandId');
+  if (typeof taken !== 'boolean') return fail('bad taken');
+  return { ok: true, value: { sessionId, playerId, errandId, taken, why: taken ? '' : cleanText(body.why, 160) } };
+}
+
+export function storyErrandTool() {
+  const F = ERRAND_FORM;
+  const text = (description) => ({ type: 'string', description });
+  const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
+  const say = {
+    type: 'array',
+    description: `What is shown when this is done: no lines, or up to ${F.lines}. They carry the story: what was found, seen or said.`,
+    items: object({
+      who: text('Who speaks: your own name, a name from the list of people, or "" for the telling voice, which says what happened as a saga would.'),
+      text: text(`The line, under ${F.line} characters. Plain words, no stage directions.`),
+    }),
+  };
+  const ends = object({
+    adds: {
+      type: 'array',
+      description: `How the newcomer stands afterwards: no entries, or at most ${F.adds}.`,
+      items: object({
+        standing: text('An id from the list of standings.'),
+        by: { type: 'integer', enum: MOVES, description: '1: a step better. -1: a step worse. -2: much worse.' },
+      }),
+    },
+    news: text('What the village hears of it: a key from the list of news, or "none".'),
+  });
+  return {
+    name: 'story_errand',
+    description: 'Write the one errand you ask of the newcomer, in the form the game can run.',
+    strict: true,
+    input_schema: object({
+      title: text(`The name of the errand, under ${F.title} characters.`),
+      blurb: text(`What is asked and why, as the village would tell it, under ${F.blurb} characters. The newcomer is "you".`),
+      told: text(`One sentence for the saga when it is done, beginning "You ", under ${F.told} characters.`),
+      steps: {
+        type: 'array',
+        description: `One to ${F.steps} steps, in the order they are done.`,
+        items: object({
+          kind: { type: 'string', enum: ERRAND_KINDS, description: 'What the newcomer must do. choice only as the last step.' },
+          goal: text(`What the list of errands shows for this step: a short order, under ${F.goal} characters.`),
+          hint: text(`How to do it, or why, under ${F.hint} characters. Or "".`),
+          say,
+          place: text('For go, watch and look, and for a choice made at a place: an id from the list of places. Otherwise "".'),
+          when: { type: 'string', enum: ['any', 'day', 'night'], description: 'For go: the hour it must be done in. Otherwise any.' },
+          who: text('For talk: a name from the list of people, or your own name when they are to come back to you. Otherwise "".'),
+          until: { type: 'string', enum: ['none', 'day', 'night'], description: 'For watch: day = they keep watch through the night until morning. night = through the day until dusk. Otherwise none.' },
+          press: text(`For look: the words on the key that does it, under ${F.press} characters ("Search the cart"). For watch: the words on the key that lets the hours pass, or "". Otherwise "".`),
+          deed: text('For deed: a key from the list of deeds. Otherwise "".'),
+          count: { type: 'integer', enum: [1, 2, 3], description: 'For deed: how many times. Otherwise 1.' },
+          prompt: text(`For choice: the question, as the telling voice puts it, under ${F.prompt} characters. Otherwise "".`),
+          options: {
+            type: 'array',
+            description: `For choice: two or ${F.options} things the newcomer can do. Otherwise no entries.`,
+            items: object({
+              text: text(`What they do, under ${F.option} characters.`),
+              say,
+              ends,
+            }),
+          },
+        }),
+      },
+      ends: { ...ends, description: 'What comes of the errand when its last step is no choice. With a choice last: no adds and news "none", since each option has its own.' },
+    }),
+  };
+}
+
+// The words for the AI. lines: what this villager remembers and feels, already worded by the caller.
+export function buildErrandContent({ menu, gameDay, name, lines = [] }) {
+  const F = ERRAND_FORM;
+  const q = (s) => noTags(s);
+  const out = [
+    "The game's own lines, spoken by nobody:",
+    `You, ${q(name)}, have something you want done, and the newcomer is the one you will ask. Think of ONE errand you would truly ask of them now:`,
+    'out of your trade, your worries, your temper, your faith, what you remember of them and what goes on in the village.',
+    'It is a small story of its own with a beginning and an end, and something should be at stake in it for you. Not a list of chores.',
+    '',
+    `It is day ${gameDay}, and it is ${menu.night ? 'night' : 'day'} now. ${menu.mortal ? 'The newcomer is a mortal, as far as anyone knows.' : 'The newcomer is of the blood, a vampire, though you know that only if your memories say so.'}`,
+  ];
+  const sheet = [['trade', menu.from.trade], ['place among people', menu.from.role], ['temper', menu.from.temper], ['faith', menu.from.faith]].filter(([, v]) => v);
+  if (sheet.length) out.push(`The game says of you: ${sheet.map(([k, v]) => `${k}: ${q(v)}`).join('; ')}.`);
+  if (lines.length) out.push('', ...lines);
+
+  out.push(
+    '',
+    'WHAT THE GAME CAN DO. It can only know that the newcomer is at a place, at an hour, has talked with a person, has pressed a key at a place, or has chosen.',
+    'It cannot know that a thing is carried, that a fight is won or that certain words were said. So build the errand from the steps below,',
+    'and let the lines shown after a step tell what was found, seen or said there. A thing that is found or carried lives in those lines only.',
+    '- go: they go to a place, by day, by night or at any hour.',
+    '- talk: they talk with one person. The lines after the step are what came of that talk.',
+    '- watch: they go to a place and stay there until the hour turns (through the night until morning, or through the day until dusk).',
+    '- look: they search or look at something at a place, with a key.',
+    '- deed: they do one of the deeds on the list. Most errands need none.',
+    '- choice: only as the last step. The newcomer must choose between two or three things, and each has its own end. A good errand often ends in one.',
+    '',
+    `One to ${F.steps} steps. Use only ids and names from the lists below, spelled as they stand. Nobody and nowhere else exists for this errand.`,
+    'Fields a step does not use are "" (or any, none, 1, no entries). Plain words only: no stage directions, no line breaks.',
+    '',
+    'PLACES (id: what it is)',
+    ...menu.places.map((p) => `- ${p.id}: ${q(p.what) || p.id.replace(/_/g, ' ')}`),
+    '',
+    'PEOPLE who live here now (name, trade)',
+    ...(menu.people.length ? menu.people.map((p) => `- ${q(p.name)}${p.trade ? `, ${q(p.trade)}` : ''}`) : ['- nobody but you']),
+    '',
+    'STANDINGS an end can move (id: what it is, and how the newcomer stands now)',
+    ...(menu.standings.length ? menu.standings.map((s) => `- ${s.id}${s.name ? `: ${q(s.name)}` : ''}${s.text ? ` (${q(s.text)})` : ''}`) : ['- none']),
+    '',
+    'NEWS an end can spread (key: what happens)',
+    ...(menu.news.length ? menu.news.map((k) => `- ${k}: ${NEWS_WORDS[k] || k.replace(/_/g, ' ')}`) : ['- none']),
+    '',
+    'DEEDS',
+    ...(menu.deeds.length ? menu.deeds.map((k) => `- ${k}: ${DEED_WORDS[k] || k.replace(/_/g, ' ')}`) : ['- none']),
+  );
+  if (menu.behind.length) out.push('', "What lies behind the newcomer in their own story so far (the game's sentences; tie the errand to it only where it comes naturally):", ...menu.behind.map((s) => `- ${q(s)}`));
+  if (menu.before.length) out.push('', 'Errands already given to them, by their names. These are names and nothing more. Ask for something else:', ...menu.before.map((s) => `- "${q(s).replace(/"/g, "'")}"`));
+  out.push('', 'Answer only by using the tool story_errand, once.');
+  return out.join('\n');
+}
+
+// Plain words of a fitting length, cut at a word. '' when nothing usable is left (the game wants two letters in a row).
+function words(value, max) {
+  let s = cleanText(value, max * 6).replace(/\*[^*]*\*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (s.length > max) {
+    const head = s.slice(0, max);
+    const space = head.lastIndexOf(' ');
+    s = (space > max / 2 ? head.slice(0, space) : head).trim();
+  }
+  return /\p{L}\p{L}/u.test(s) ? s : '';
+}
+
+// What the AI wrote, made into the game's form. Anything not on the menu and the whole errand is void: half an errand is
+// never run. -> { ok: true, errand, shape } | { ok: false, why } (why: a fixed key, for the log)
+export function sanitizeStoryErrand(input, menu) {
+  const F = ERRAND_FORM;
+  const no = (why) => ({ ok: false, why });
+  if (!isPlainObject(input)) return no('no_errand');
+  const places = new Set(menu.places.map((p) => p.id));
+  const names = new Set([menu.from.name, ...menu.people.map((p) => p.name)]);
+  const standings = new Set(menu.standings.map((s) => s.id));
+  const str = (v) => (typeof v === 'string' ? v.trim() : '');
+
+  const lines = (v) => {
+    const out = [];
+    for (const l of (Array.isArray(v) ? v : []).slice(0, F.lines)) {
+      if (!isPlainObject(l)) continue;
+      const who = str(l.who);
+      const text = words(l.text, F.line);
+      // (words from somebody who is not on the list are left out; the errand stands without them)
+      if (text && (who === '' || names.has(who))) out.push({ who, text });
+    }
+    return out.length ? out : undefined;
+  };
+  const ending = (v) => {
+    const out = {};
+    if (!isPlainObject(v)) return out;
+    const adds = {};
+    for (const a of (Array.isArray(v.adds) ? v.adds : [])) {
+      if (!isPlainObject(a) || !standings.has(a.standing) || !MOVES.includes(a.by)) continue;
+      if (Object.keys(adds).length < F.adds || Object.hasOwn(adds, a.standing)) adds[a.standing] = a.by;
+    }
+    if (Object.keys(adds).length) out.adds = adds;
+    if (typeof v.news === 'string' && menu.news.includes(v.news)) out.news = v.news;
+    return out;
+  };
+
+  const title = words(input.title, F.title);
+  const blurb = words(input.blurb, F.blurb);
+  const told = words(input.told, F.told);
+  if (!title || !blurb || !told) return no('no_words');
+  if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > F.steps) return no('bad_step_count');
+
+  const steps = [];
+  for (const [i, s] of input.steps.entries()) {
+    if (!isPlainObject(s) || !ERRAND_KINDS.includes(s.kind)) return no('bad_kind');
+    const goal = words(s.goal, F.goal);
+    if (!goal) return no('no_goal');
+    const step = { kind: s.kind, goal };
+    const hint = words(s.hint, F.hint);
+    if (hint) step.hint = hint;
+    const say = lines(s.say);
+    if (say) step.say = say;
+    const place = str(s.place);
+    const last = i === input.steps.length - 1;
+
+    if (s.kind === 'go') {
+      if (!places.has(place)) return no('bad_place');
+      step.place = place;
+      if (s.when === 'day' || s.when === 'night') step.when = s.when;
+    } else if (s.kind === 'talk') {
+      if (!names.has(str(s.who))) return no('bad_person');
+      step.who = str(s.who);
+    } else if (s.kind === 'watch') {
+      if (!places.has(place)) return no('bad_place');
+      if (s.until !== 'day' && s.until !== 'night') return no('bad_until');
+      step.place = place;
+      step.until = s.until;
+      const press = words(s.press, F.press);
+      if (press) step.press = press;
+    } else if (s.kind === 'look') {
+      if (!places.has(place)) return no('bad_place');
+      const press = words(s.press, F.press);
+      if (!press) return no('no_press');
+      step.place = place;
+      step.press = press;
+    } else if (s.kind === 'deed') {
+      if (!menu.deeds.includes(str(s.deed))) return no('bad_deed');
+      step.deed = str(s.deed);
+      step.count = isInt(s.count, 1, F.count) ? s.count : 1;
+    } else {
+      if (!last) return no('choice_not_last');
+      if (place !== '') {
+        if (!places.has(place)) return no('bad_place');
+        step.place = place;
+      }
+      const prompt = words(s.prompt, F.prompt);
+      if (!prompt) return no('no_prompt');
+      step.prompt = prompt;
+      const options = [];
+      for (const o of (Array.isArray(s.options) ? s.options : []).slice(0, F.options)) {
+        const text = isPlainObject(o) ? words(o.text, F.option) : '';
+        if (!text) return no('bad_option');
+        const option = { text, ends: ending(o.ends) };
+        const osay = lines(o.say);
+        if (osay) option.say = osay;
+        options.push(option);
+      }
+      if (options.length < 2) return no('too_few_options');
+      step.options = options;
+    }
+    steps.push(step);
+  }
+
+  const errand = { title, blurb, told, steps };
+  if (steps.at(-1).kind !== 'choice') errand.ends = ending(input.ends);
+  return { ok: true, errand, shape: steps.map((s) => s.kind).join(',') };
+}

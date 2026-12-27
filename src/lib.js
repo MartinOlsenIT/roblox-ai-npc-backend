@@ -32,6 +32,8 @@ export const EVENT_TYPES = [
   'saw_deed', 'done_to_me',
   // how an errand agreed in a talk ended (errands.js)
   'kept_word', 'broke_word', 'stood_up',
+  // an errand for the story screen that they asked of the newcomer (story-routes.js)
+  'asked_errand',
 ];
 
 // A god in their own shape is known at sight. Said outright: told only "this is
@@ -485,7 +487,7 @@ const EVENT_WORDS = {
   saw_god: 'I saw {who} with my own eyes.', blessed_by_god: '{who} was good to me.', punished_by_god: '{who} was angry with me.',
   prayer_answered: '', prayer_unanswered: '', heard_from: 'Village talk about {who}.',
   saw_power: 'I saw {who} do what no human can do.', found_body: 'I found {who} dead.', went_missing: '{who} was gone one morning.',
-  saw_deed: '', done_to_me: '', gathering: '',
+  saw_deed: '', done_to_me: '', gathering: '', asked_errand: '',
 };
 
 export function memoryLine(m, nameOf) {

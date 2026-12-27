@@ -148,7 +148,7 @@ CREATE TABLE IF NOT EXISTS talks (
 -- What Claude has really cost, per day, in millionths of a dollar.
 CREATE TABLE IF NOT EXISTS spend (
   day        TEXT NOT NULL,
-  purpose    TEXT NOT NULL,           -- 'talk', 'memory' or 'think'
+  purpose    TEXT NOT NULL,           -- 'talk', 'memory', 'think', 'night', 'page', 'telling' or 'errand'
   calls      INTEGER NOT NULL,
   micro_usd  INTEGER NOT NULL,
   PRIMARY KEY (day, purpose)
@@ -312,3 +312,22 @@ CREATE TABLE IF NOT EXISTS regards (
   updated_at  INTEGER NOT NULL,
   PRIMARY KEY (session_id, npc_id, about)
 );
+
+-- Errands for the story screen that a villager made up (story-errands.js): the name and opening words the AI wrote, the
+-- kinds of its steps, which model wrote it, what it cost, and whether the game took it. The errand itself is in the
+-- game's own save. AI text written from memories of talks: deleted when the session ends, unless KEEP_CHAT_MEMORY.
+CREATE TABLE IF NOT EXISTS story_errands (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  game_day    INTEGER NOT NULL,
+  title       TEXT NOT NULL,
+  blurb       TEXT NOT NULL,
+  shape       TEXT NOT NULL,           -- the kinds of the steps in order: "go,talk,choice"
+  model       TEXT NOT NULL,
+  state       TEXT NOT NULL,           -- written, taken, turned_down
+  why         TEXT NOT NULL DEFAULT '', -- the game's reason when it turned the errand down
+  micro_usd   INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS story_errands_by_session ON story_errands (session_id, id);

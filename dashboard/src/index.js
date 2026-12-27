@@ -231,7 +231,7 @@ async function overview(env) {
     <h2>Kostnad per dag denne månaden</h2>
     ${days.size === 0 ? html`<p class="dim">Ingenting brukt enno denne månaden.</p>` : html`
     <table>
-      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>Natt (det dei kjem til å tru)</th><th>Kosta</th><th>Verdsboka</th><th>Kosta</th><th>Soga til slutt</th><th>Kosta</th><th>I alt</th></tr>
+      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>Natt (det dei kjem til å tru)</th><th>Kosta</th><th>Verdsboka</th><th>Kosta</th><th>Soga til slutt</th><th>Kosta</th><th>Ærend til historia</th><th>Kosta</th><th>I alt</th></tr>
       ${[...days.values()].map((d) => html`<tr>
         <td>${d.day}</td>
         ${cell(d.think)}
@@ -240,6 +240,7 @@ async function overview(env) {
         ${cell(d.night)}
         ${cell(d.book)}
         ${cell(d.telling)}
+        ${cell(d.errand)}
         <td>${dollars(d.total, 4)}</td>
       </tr>`)}
     </table>`}
@@ -286,6 +287,10 @@ async function securityPage(env, url) {
 
 const KEEPER_WORDS = { skald: 'skald', chronicler: 'krønikeskrivar', seer: 'spåkone' };
 // What a villager did because of a talk (the backend's errands.js keeps the keys).
+// Errands a villager made up for the story screen (the backend's story-errands.js).
+const STORY_STEP_WORDS = { go: 'gå til ein stad', talk: 'snakke med nokon', watch: 'halde vakt', look: 'leite', deed: 'ei gjerning', choice: 'eit val' };
+const storyShapeNn = (shape) => String(shape || '').split(',').filter(Boolean).map((k) => STORY_STEP_WORDS[k] || k).join(', så ');
+const modelNn = (model) => (String(model).includes('haiku') ? 'den vesle (Haiku)' : String(model).includes('opus') ? 'den store (Opus)' : String(model));
 const ERRAND_STATE_WORDS = { open: 'held på', done: 'gjort', broken: 'vart ikkje noko av', stood_up: 'venta forgjeves', dropped: 'avløyst av noko nytt' };
 const DEED_WORDS_NN = {
   insult: 'fornærme', mock: 'håne', shove: 'dytte', threaten: 'true', spit_on: 'spytte på', throw_at: 'kaste noko på', help: 'hjelpe',
@@ -350,7 +355,7 @@ async function sessionPage(env, sessionId) {
 
   // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
   const none = () => ({ results: [] });
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards, storyErrands] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -375,6 +380,7 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare('SELECT npc_id, asker, steps, state, game_day FROM errands WHERE session_id = ? ORDER BY id DESC LIMIT 40').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT prayer_id, thought FROM prayer_echoes WHERE session_id = ?').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT npc_id, about, level FROM regards WHERE session_id = ?').bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT npc_id, game_day, title, blurb, shape, model, state, why, micro_usd FROM story_errands WHERE session_id = ? ORDER BY id DESC LIMIT 40').bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
 
@@ -528,6 +534,21 @@ async function sessionPage(env, sessionId) {
       </tr>`)}
     </table>
     <p class="dim">Når ein bygdebuar seier i ein samtale at dei skal gjere noko, gjer dei det med ein gong, og hugsar etterpå korleis det gjekk.</p>` : ''}
+    ${storyErrands.results.length > 0 ? html`<h2>Ærend AI-en har skrive til historia (${storyErrands.results.length})</h2>
+    <table>
+      <tr><th>Dag</th><th>Kven bed om det</th><th>Tittel</th><th>Kva det går ut på</th><th>Stega</th><th>Modell</th><th>Kosta</th><th>Korleis det gjekk</th></tr>
+      ${storyErrands.results.map((e) => html`<tr>
+        <td>${e.game_day}</td>
+        <td>${whoIs(e.npc_id)}</td>
+        <td>${e.title}</td>
+        <td class="text">${e.blurb}</td>
+        <td>${storyShapeNn(e.shape)}</td>
+        <td>${modelNn(e.model)}</td>
+        <td>${dollars(e.micro_usd, 4)}</td>
+        <td>${e.state === 'taken' ? html`<span class="tag">teke inn i spelet</span>` : e.state === 'turned_down' ? html`avvist av spelet <span class="dim">(${e.why})</span>` : html`<span class="tag game">skrive, ventar på spelet</span>`}</td>
+      </tr>`)}
+    </table>
+    <p class="dim">Ein bygdebuar finn på eit lite ærend til spelaren, av det dei hugsar og det som skjer i bygda. Spelet tek det berre inn når kvar stad og kvart namn finst.</p>` : ''}
     ${pages.results.length > 0 ? html`<h2>Verdsboka: det forteljarane har skrive (${pages.results.length})</h2>
     <table>
       <tr><th>Dag</th><th>Skrive av</th><th>Del</th><th>Tittel</th><th>Sida</th></tr>

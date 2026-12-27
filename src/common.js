@@ -16,6 +16,13 @@ import { tellingTool } from './telling.js';
 const CLAUDE_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = 'claude-haiku-5-5';
 const CLAUDE_TIMEOUT_MS = 15000;
+// A model that thinks before it writes (any but the default kind) is given longer, and room to think in.
+const SLOW_TIMEOUT_MS = 45000;
+const ROOM_TO_THINK = 6000;
+// What a million tokens cost on the models a call may name, where it is not the default one (whose prices are PRICES in minds.js).
+const OTHER_PRICES = { 'claude-opus-5-6': { input: 4, cacheWrite: 5, cacheRead: 0.20, output: 20 } };
+// The default kind of model can be made to answer with one tool. The larger ones cannot: they are offered that tool alone and told to use it.
+const canBeMade = (model) => model.includes('haiku');
 // The most Claude may write in one answer. A spoken line is some forty tokens,
 // but with strict tools output that is never returned counts toward the limit
 // too, and an answer that hits it is thrown away whole. Only what is really
@@ -131,6 +138,7 @@ export async function reserveCall(env, playerId) {
 // Puts a row in only while the player is still here. Claude can take seconds to
 // answer; if the player has left meanwhile, everything of theirs is already
 // wiped, and nothing may be written back. Bind the session id last.
+export const usualModel = (env) => env.CLAUDE_MODEL || DEFAULT_MODEL;
 export const WHILE_HERE = 'WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ? AND ended_at IS NULL)';
 
 export function securityInsert(env, kind, detail, sessionId, playerId) {
@@ -175,17 +183,24 @@ export async function takeAllowance(env, key, { daily, cooldownMs = 0 }) {
 // filled in, or null if anything went wrong. "purpose" is talk, memory or think,
 // and only decides where the cost is written down.
 // room: tokens for the answer, where it must be longer than a spoken line or a thought (the telling).
-export async function askCharacter(env, { npc, messages, tool, purpose, room = ROOM_FOR_ANSWER }) {
+//
+// only: a tool that is not among the shared ones, sent alone (its form is then never part of any other call).
+// model: another model than the one the rest of the game uses, for this call. spent: an object that is given what the call cost.
+export async function askCharacter(env, { npc, messages, tool, purpose, room = ROOM_FOR_ANSWER, only = null, model = null, spent = null }) {
+  const usual = env.CLAUDE_MODEL || DEFAULT_MODEL;
+  const slow = model !== null && model !== usual && !canBeMade(model);
   const response = await callClaude(env, {
-    model: env.CLAUDE_MODEL || DEFAULT_MODEL,
-    max_tokens: room,
+    model: model || usual,
+    max_tokens: slow ? room + ROOM_TO_THINK : room,
     system: buildSystem({ name: npc.name, kind: npc.kind, core: JSON.parse(npc.core) }, { rating: env.CONTENT_RATING }),
     messages,
-    tools: TOOLS,
-    tool_choice: { type: 'tool', name: tool },
-  });
+    tools: only ? [only] : TOOLS,
+    tool_choice: slow ? { type: 'auto' } : { type: 'tool', name: tool },
+  }, slow ? SLOW_TIMEOUT_MS : CLAUDE_TIMEOUT_MS);
   if (!response) return null;
-  await recordSpend(env, purpose, costMicroUsd(response.usage));
+  const cost = costMicroUsd(response.usage, (model && OTHER_PRICES[model]) || undefined);
+  if (spent) spent.microUsd = (spent.microUsd || 0) + cost;
+  await recordSpend(env, purpose, cost);
   // An answer that was cut off or refused can still look like a whole one.
   if (response.stop_reason !== 'tool_use') {
     // How much was written and as what, never the words themselves.
@@ -224,7 +239,7 @@ async function recordSpend(env, purpose, microUsd) {
 }
 
 // One call to Claude. Returns the parsed answer, or null if anything went wrong.
-async function callClaude(env, body) {
+async function callClaude(env, body, timeoutMs = CLAUDE_TIMEOUT_MS) {
   try {
     const response = await fetch(CLAUDE_URL, {
       method: 'POST',
@@ -234,7 +249,7 @@ async function callClaude(env, body) {
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(CLAUDE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
       console.error('claude error', response.status, (await response.text()).slice(0, 300));

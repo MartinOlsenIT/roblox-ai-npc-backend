@@ -73,6 +73,7 @@ before(async () => {
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(`${today.slice(0, 8)}01`, 'memory', 100, 20000),
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind('2020-01-01', 'think', 9, 99000000),
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'night', 31, 900),
+    db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'errand', 47, 900),
   ]);
   // Lasting beliefs, what the village makes of the player, gatherings, the buried and the world's own memory.
   const saw = (npc, mood, importance) => db.prepare(`INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
@@ -98,6 +99,8 @@ before(async () => {
     db.prepare("INSERT INTO errands (session_id, npc_id, asker, steps, state, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', '1234567890', ?, 'stood_up', 3, ?)").bind(JSON.stringify([{ do: 'talk_to', at: null, with: 'villager_Lucia' }, { do: 'wait', at: 'the_boathouse', with: '1234567890' }]), now),
     db.prepare("INSERT INTO errands (session_id, npc_id, asker, steps, state, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 'thor', '<script>', 'open', 4, ?)").bind(now),
     db.prepare("INSERT INTO sagas (session_id, game_day, created_at) VALUES ('s_1234567890', 7, ?)").bind(now),
+    db.prepare("INSERT INTO story_errands (session_id, npc_id, game_day, title, blurb, shape, model, state, why, micro_usd, created_at) VALUES ('s_1234567890', 'villager_Aud', 4, 'The tongs <script>', 'Aud asks you to find them.', 'look,talk,choice', 'claude-haiku-5-5', 'taken', '', 700, ?)").bind(now),
+    db.prepare("INSERT INTO story_errands (session_id, npc_id, game_day, title, blurb, shape, model, state, why, micro_usd, created_at) VALUES ('s_1234567890', 'villager_Aud', 5, 'A watch', 'Aud asks you to watch.', 'watch', 'claude-opus-5-6', 'turned_down', 'step 1: no such place: <script>', 28000, ?)").bind(now),
   ]);
 });
 
@@ -264,6 +267,10 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(body, /Det samtalane førte til \(2\)/);
   assert.match(body, /<td>gå med bod til Lucia [^,]*, så vente på spelaren ved boathouse<\/td>\s*<td>venta forgjeves<\/td>/);
   assert.match(body, /<td>thor<\/td>\s*<td><\/td>\s*<td><span class="tag game">held på<\/span><\/td>/);
+  // Errands the AI wrote for the story screen: what, by whom, with which model, at what cost, and whether the game took it.
+  assert.match(body, /Ærend AI-en har skrive til historia \(2\)/);
+  assert.match(body, /<td>The tongs &lt;script&gt;<\/td>\s*<td class="text">Aud asks you to find them\.<\/td>\s*<td>leite, så snakke med nokon, så eit val<\/td>\s*<td>den vesle \(Haiku\)<\/td>\s*<td>\$0\.0007<\/td>\s*<td><span class="tag">teke inn i spelet<\/span><\/td>/);
+  assert.match(body, /<td>den store \(Opus\)<\/td>\s*<td>\$0\.0280<\/td>\s*<td>avvist av spelet <span class="dim">\(step 1: no such place: &lt;script&gt;\)<\/span><\/td>/);
   // The telling at the end: the finished one, not one that was only begun.
   assert.match(body, /Soga til slutt: heile soga fortald til spelaren \(1\)/);
   assert.match(body, /The Saga of the Shut Door <span class="dim">\(dag 6, fortald av Aud\)<\/span>/);
@@ -274,6 +281,8 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(overview, /<td>31<\/td>/);
   assert.match(overview, /<th>Verdsboka<\/th>/);
   assert.match(overview, /<th>Soga til slutt<\/th>/);
+  assert.match(overview, /<th>Ærend til historia<\/th>/);
+  assert.match(overview, /<td>47<\/td>/);
   assert.match(overview, /<td>23<\/td>/);
 });
 
