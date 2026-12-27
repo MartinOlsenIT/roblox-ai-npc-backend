@@ -103,6 +103,7 @@ export function planLines({ scene, playerId, who, folk = [] }) {
     ...(far.length ? [`Villagers elsewhere, whom you can fetch or carry word to: ${far.join(', ')}`] : []),
     'WHAT YOU DO. Your words and your deeds are one. What you now do because of this talk goes in "then", and it is done at once.',
     '- If you say that you go somewhere, wait, come along, show the way, fetch somebody, carry word, kneel, leave, help, give or strike, the step for it is in "then".',
+    '- If they ask you to wait for them or to meet them at a place and you agree, the step is "wait" with that place, not "stroll": you go there and stay until they come.',
     '- If no step for it is in "then", you do not say that you do it: you say that you will not, or cannot, or that you will think on it.',
     '- A small and harmless thing, asked by somebody you have no cause to fear, hate or mistrust, you mostly do, as people do for each other. ' +
       'What would shame you, endanger you, cost you dear or harm another you weigh against who is asking and what you hold them to be. Nobody talks you into what you would never do.',
@@ -183,7 +184,7 @@ export function errandMemory(errand, state, nameOf) {
   const who = nameOf(errand.asker);
   if (state === 'done') return { eventType: 'kept_word', mood: 'calm', importance: 4, note: `I told ${who} that I would ${words}, and I did.` };
   if (state === 'broken') return { eventType: 'broke_word', mood: 'sad', importance: 5, note: `I told ${who} that I would ${words}, and it came to nothing.` };
-  if (state === 'stood_up') return { eventType: 'broke_word', mood: 'betrayed', importance: 6, note: `I did as I told ${who} I would (${words}), and they never came.` };
+  if (state === 'stood_up') return { eventType: 'stood_up', mood: 'betrayed', importance: 6, note: `I did as I told ${who} I would (${words}), and they never came.` };
   return null;
 }
 

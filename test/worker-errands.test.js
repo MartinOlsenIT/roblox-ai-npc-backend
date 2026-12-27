@@ -110,7 +110,7 @@ test('what a villager says they will do is in the answer, and kept as an errand'
   assert.equal(errand.asker, '4242');
   assert.deepEqual(JSON.parse(errand.steps), [{ do: 'talk_to', at: null, with: 'villager_Bjorn' }, { do: 'wait', at: 'boathouse', with: '4242' }]);
   const turns = await rows("SELECT text FROM turns WHERE role = 'npc'");
-  assert.match(turns[0].text, /\(And then I carry word to Bjorn, then wait for them at the boathouse\.\)$/);
+  assert.match(turns[0].text, /\(I set out to carry word to Bjorn, then wait for them at the boathouse\. It is not done yet\.\)$/);
   // the word carried is gossip like any other: Bjorn knows it once the game says it was spoken
   const told = await post('/npc/told', { ...me, tellId: r.body.then[0].tellId, gameDay: 3 });
   assert.equal(told.status, 200);
@@ -132,7 +132,7 @@ test('while the errand lasts they think of it, and they remember how it went', a
   const again = await post('/npc/errand', { ...me, errandId: r.body.errandId, state: 'done', gameDay: 3 });
   assert.equal(again.body.recorded, false);
   const mem = await rows("SELECT about, event_type, mood, note FROM memories WHERE npc_id = 'villager_Ketil' AND source = 'game'");
-  assert.deepEqual(mem, [{ about: '4242', event_type: 'broke_word', mood: 'betrayed', note: 'I did as I told the newcomer I would (wait for them at the boathouse), and they never came.' }]);
+  assert.deepEqual(mem, [{ about: '4242', event_type: 'stood_up', mood: 'betrayed', note: 'I did as I told the newcomer I would (wait for them at the boathouse), and they never came.' }]);
   await think('villager_Ketil');
   assert.doesNotMatch(prompt(), /A little while ago you told/);
 });

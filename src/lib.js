@@ -31,7 +31,7 @@ export const EVENT_TYPES = [
   // written by the backend from what the game says was seen (deeds.js)
   'saw_deed', 'done_to_me',
   // how an errand agreed in a talk ended (errands.js)
-  'kept_word', 'broke_word',
+  'kept_word', 'broke_word', 'stood_up',
 ];
 
 // A god in their own shape is known at sight. Said outright: told only "this is

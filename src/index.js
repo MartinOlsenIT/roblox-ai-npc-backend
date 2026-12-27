@@ -311,7 +311,7 @@ async function handleMessage(env, body, path) {
     ...(opening ? [addTurn(env, sessionId, npcId, 'opener', opening, now)] : []),
     addTurn(env, sessionId, npcId, 'player', message, now),
     // (what they then did stands with what they said, so that they know it in the next line and in the memory of the talk)
-    addTurn(env, sessionId, npcId, 'npc', (reply.say || '...') + (then.length ? ` (And then I ${planWords(then, nameOf, aboutId)}.)` : ''), now),
+    addTurn(env, sessionId, npcId, 'npc', (reply.say || '...') + (then.length ? ` (I set out to ${planWords(then, nameOf, aboutId)}. It is not done yet.)` : ''), now),
     env.DB.prepare(
       `DELETE FROM turns WHERE session_id = ? AND npc_id = ? AND id NOT IN
          (SELECT id FROM turns WHERE session_id = ? AND npc_id = ? ORDER BY id DESC LIMIT ?)`,
@@ -322,8 +322,9 @@ async function handleMessage(env, body, path) {
   if (then.length === 0) return json({ say: reply.say, action: reply.action, target: null, then: [], errandId: null });
 
   // The plan is kept as an errand until the game says how it went. A new plan takes the place of the old one,
-  // and of gossip that was never spoken. Word carried to a villager is told as any other gossip (/npc/told).
-  const carried = then.filter((s) => s.do === 'talk_to');
+  // and of gossip that was never spoken. Word carried to a villager is told as any other gossip (/npc/told), and one who is
+  // fetched is told who asks for them in the same way.
+  const carried = then.filter((s) => s.do === 'talk_to' || s.do === 'fetch');
   const allMemories = memoryRows.results.map(toMemory);
   const done = await env.DB.batch([
     env.DB.prepare("UPDATE errands SET state = 'dropped' WHERE session_id = ? AND npc_id = ? AND state = 'open'").bind(sessionId, npcId),
@@ -336,7 +337,8 @@ async function handleMessage(env, body, path) {
       `INSERT INTO tellings (session_id, speaker, listener, about, note, say, reply, importance, created_at)
        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? ${WHILE_HERE} RETURNING id`,
     ).bind(
-      sessionId, npcId, step.with, step.about || npcId, cutAtWord(`${npc.name} told me: ${step.say}`, 200),
+      sessionId, npcId, step.with, step.about || (step.do === 'fetch' ? aboutId : npcId),
+      cutAtWord(step.say ? `${npc.name} told me: ${step.say}` : `${npc.name} came to fetch me: ${nameOf(aboutId)} asks for me.`, 200),
       step.say, step.reply, gossipWeight(step.about, allMemories), now, sessionId,
     )),
   ]);
