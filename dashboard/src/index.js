@@ -157,7 +157,7 @@ const todayUtc = () => new Date().toISOString().slice(0, 10);
 const dollars = (microUsd, decimals) => `$${((Number(microUsd) || 0) / 1e6).toFixed(decimals)}`;
 
 // How a god answered a prayer, in the words of the page.
-const ANSWER_WORDS = { granted: 'innfridd', sign: 'fekk eit teikn', spoke: 'guden svara', punished: 'straffa' };
+const ANSWER_WORDS = { granted: 'innfridd', sign: 'fekk eit teikn', spoke: 'guden svara', punished: 'straffa', refused: 'fekk nei', dream: 'guden kom i ein draum' };
 
 async function overview(env) {
   const now = Date.now();
@@ -346,7 +346,7 @@ async function sessionPage(env, sessionId) {
 
   // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
   const none = () => ({ results: [] });
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -356,7 +356,7 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare('SELECT at, kind, detail, session_id, player_id FROM security_log WHERE session_id = ? ORDER BY id DESC LIMIT 50').bind(sessionId).all(),
     env.DB.prepare('SELECT npc_id, mood, thought, game_day, updated_at FROM minds WHERE session_id = ?').bind(sessionId).all(),
     env.DB.prepare('SELECT npc_id, god, level FROM faith WHERE session_id = ? ORDER BY level DESC, god').bind(sessionId).all(),
-    env.DB.prepare('SELECT npc_id, god, kind, words, game_day, answer FROM prayers WHERE session_id = ? ORDER BY id DESC LIMIT 500').bind(sessionId).all(),
+    env.DB.prepare('SELECT id, npc_id, god, kind, words, game_day, answer FROM prayers WHERE session_id = ? ORDER BY id DESC LIMIT 500').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT speaker AS npc_id, listener, about, say, reply, importance, told_on FROM tellings
        WHERE session_id = ? ORDER BY id DESC LIMIT 500`,
@@ -369,6 +369,7 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare("SELECT npc_id, keeper, part, title, text, game_day FROM pages WHERE session_id = ? AND text != '' ORDER BY id DESC LIMIT 200").bind(sessionId).all().catch(none),
     env.DB.prepare("SELECT teller, title, origin, days, ending, game_day FROM sagas WHERE session_id = ? AND title != '' ORDER BY id DESC LIMIT 5").bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT npc_id, asker, steps, state, game_day FROM errands WHERE session_id = ? ORDER BY id DESC LIMIT 40').bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT prayer_id, thought FROM prayer_echoes WHERE session_id = ?').bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
 
@@ -390,6 +391,7 @@ async function sessionPage(env, sessionId) {
   const talkWith = new Map(talks.results.map((t) => [t.npc_id, t.speaker]));
   const faithBy = byNpc(faith.results);
   const prayersBy = byNpc(prayers.results);
+  const echoOf = new Map(echoes.results.map((e) => [e.prayer_id, e.thought]));
   const tellingsBy = byNpc(tellings.results);
   const waiting = prayers.results.filter((p) => p.answer === null).length;
   const heldBy = byNpc(held.results);
@@ -450,13 +452,14 @@ async function sessionPage(env, sessionId) {
       </table>`}
       ${prayed.length > 0 ? html`<h2>Bøner (${prayed.length})</h2>
       <table>
-        <tr><th>Dag</th><th>Til</th><th>Om</th><th>Orda</th><th>Svar</th></tr>
+        <tr><th>Dag</th><th>Til</th><th>Om</th><th>Orda</th><th>Svar</th><th>Første tanke etter svaret</th></tr>
         ${prayed.map((p) => html`<tr>
           <td>${p.game_day}</td>
           <td>${p.god}</td>
           <td>${p.kind}</td>
           <td class="text">${p.words}</td>
           <td>${p.answer === null ? html`<span class="tag game">ventar på svar</span>` : html`<span class="tag">${ANSWER_WORDS[p.answer] || p.answer}</span>`}</td>
+          <td class="text">${echoOf.get(p.id) || ''}</td>
         </tr>`)}
       </table>` : ''}
       ${told.length > 0 ? html`<h2>Sladder og nytt (${told.length})</h2>

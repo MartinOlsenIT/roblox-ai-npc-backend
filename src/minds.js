@@ -75,6 +75,9 @@ export const ANSWERS = {
   sign: { faith: 1, event: 'prayer_answered', mood: 'curious', note: '{asked}, and I was given a sign.' },
   spoke: { faith: 2, event: 'prayer_answered', mood: 'loyal', note: '{asked}, and {god} spoke to me.' },
   punished: { faith: -1, event: 'punished_by_god', mood: 'afraid', note: '{asked}, and {god} was angry with me.' },
+  // heard, and told no: they know that the god listens, and that it will not be given
+  refused: { faith: 0, event: 'prayer_answered', mood: 'sad', note: '{asked}, and {god} let me know that it would not be given.', thanked: '{asked}, and {god} turned away from my thanks.' },
+  dream: { faith: 1, event: 'prayer_answered', mood: 'curious', note: '{asked}, and {god} came to me in a dream.' },
 };
 
 // "thanks" is the one kind that asks for nothing, so it needs no answer either.

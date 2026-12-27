@@ -116,6 +116,17 @@ CREATE TABLE IF NOT EXISTS prayers (
 );
 CREATE INDEX IF NOT EXISTS prayers_by_npc ON prayers (session_id, npc_id, id);
 
+-- What a villager thought first after a god answered their prayer, so that the god can see what came of it.
+-- A thought is the AI's own text: these rows go when the session ends, as the thoughts do.
+CREATE TABLE IF NOT EXISTS prayer_echoes (
+  prayer_id   INTEGER PRIMARY KEY,
+  session_id  TEXT NOT NULL,
+  mood        TEXT NOT NULL,
+  thought     TEXT NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS prayer_echoes_by_session ON prayer_echoes (session_id);
+
 -- How much a villager trusts each god, 0 to 10. No row means 5, like most people.
 CREATE TABLE IF NOT EXISTS faith (
   session_id  TEXT NOT NULL,

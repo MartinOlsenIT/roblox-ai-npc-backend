@@ -43,6 +43,8 @@ const TOLD_IN_A_THOUGHT = 4;
 // database statement, so two requests at the same moment can never both win:
 // a prayer is answered once, and a rumour is heard once.
 const PRAYER_OPEN = 'WHERE EXISTS (SELECT 1 FROM prayers WHERE id = ? AND answer IS NULL)';
+const ECHO_DAYS = 3; // a thought so long after the answer is no longer about it
+const ANSWERED_SHOWN = 12;
 const ERRAND_OPEN = "WHERE EXISTS (SELECT 1 FROM errands WHERE id = ? AND state = 'open')";
 const NOT_YET_TOLD = 'WHERE EXISTS (SELECT 1 FROM tellings WHERE id = ? AND told_on IS NULL)';
 
@@ -295,6 +297,13 @@ export async function handleThink(env, body, path, ctx) {
       sessionId, npcId, m.note, scene.gameDay, m.eventType, sessionId, npcId, scene.gameDay, DEEDS_KEPT_A_DAY,
     ));
   }
+  // The first thought after a god answered them is kept beside that prayer, for the god to read (/god/prayers).
+  writes.push(env.DB.prepare(
+    `INSERT OR IGNORE INTO prayer_echoes (prayer_id, session_id, mood, thought, created_at)
+     SELECT p.id, p.session_id, ?, ?, ? FROM prayers p
+     WHERE p.session_id = ? AND p.npc_id = ? AND p.answer IS NOT NULL AND p.answer != 'silence' AND p.game_day >= ?
+     ORDER BY p.id DESC LIMIT 1`,
+  ).bind(thought.mood, thought.thought, stamp, sessionId, npcId, scene.gameDay - ECHO_DAYS));
   const done = (await env.DB.batch(writes)).map((r) => r.results);
   if (done[0].length === 0) return sessionOver(); // the player left while Claude was thinking
   const ids = done.slice(3, firstExtra).map((r) => r[0].id);
@@ -507,15 +516,42 @@ export async function handlePrayers(env, body, path) {
   if (!checked.ok) return badRequest(env, path, checked.error, body);
   if (!(await ownsSession(env, sessionId, playerId, 'prayers'))) return json({ error: 'forbidden' }, 403);
 
-  const rows = await env.DB.prepare(
-    `SELECT p.id, p.npc_id, n.name, p.god, p.kind, p.words, p.game_day FROM prayers p
-     JOIN npcs n ON n.session_id = p.session_id AND n.npc_id = p.npc_id
-     WHERE p.session_id = ? AND p.answer IS NULL ORDER BY p.id DESC LIMIT 20`,
-  ).bind(sessionId).all();
-  return json({
-    prayers: rows.results.map((r) => ({
+  const [rows, answered, faithRows, moodRows, counts] = await Promise.all([
+    env.DB.prepare(
+      `SELECT p.id, p.npc_id, n.name, p.god, p.kind, p.words, p.game_day FROM prayers p
+       JOIN npcs n ON n.session_id = p.session_id AND n.npc_id = p.npc_id
+       WHERE p.session_id = ? AND p.answer IS NULL ORDER BY p.id DESC LIMIT 20`,
+    ).bind(sessionId).all(),
+    // what the god has answered lately, with the first thought the villager had after it
+    env.DB.prepare(
+      `SELECT p.id, p.npc_id, n.name, p.god, p.kind, p.words, p.game_day, p.answer, e.mood AS after_mood, e.thought AS after FROM prayers p
+       JOIN npcs n ON n.session_id = p.session_id AND n.npc_id = p.npc_id
+       LEFT JOIN prayer_echoes e ON e.prayer_id = p.id
+       WHERE p.session_id = ? AND p.answer IS NOT NULL AND p.answer != 'silence' ORDER BY p.id DESC LIMIT ?`,
+    ).bind(sessionId, ANSWERED_SHOWN).all(),
+    env.DB.prepare('SELECT npc_id, god, level FROM faith WHERE session_id = ?').bind(sessionId).all(),
+    env.DB.prepare('SELECT npc_id, mood FROM minds WHERE session_id = ?').bind(sessionId).all(),
+    env.DB.prepare(
+      `SELECT npc_id, god, COUNT(*) AS prayed, SUM(CASE WHEN answer IS NOT NULL AND answer != 'silence' THEN 1 ELSE 0 END) AS heard,
+              SUM(CASE WHEN answer = 'silence' THEN 1 ELSE 0 END) AS unheard
+       FROM prayers WHERE session_id = ? GROUP BY npc_id, god`,
+    ).bind(sessionId).all(),
+  ]);
+  const faith = new Map(faithRows.results.map((r) => [`${r.npc_id}|${r.god}`, r.level]));
+  const mood = new Map(moodRows.results.map((r) => [r.npc_id, r.mood]));
+  const count = new Map(counts.results.map((r) => [`${r.npc_id}|${r.god}`, r]));
+  const one = (r) => {
+    const c = count.get(`${r.npc_id}|${r.god}`) || { prayed: 1, heard: 0, unheard: 0 };
+    return {
       id: r.id, npcId: r.npc_id, name: r.name, god: r.god, kind: r.kind, words: r.words, gameDay: r.game_day,
-    })),
+      // how far they trust this god (0 to 10; 5 is like most people), their mood, and how their prayers to this god have fared
+      faith: faith.get(`${r.npc_id}|${r.god}`) ?? MIND_LIMITS.faithStart, mood: mood.get(r.npc_id) || 'calm',
+      prayed: c.prayed, heard: c.heard, unheard: c.unheard,
+    };
+  };
+  return json({
+    prayers: rows.results.map(one),
+    answered: answered.results.map((r) => ({ ...one(r), answer: r.answer, after: r.after || '', afterMood: r.after_mood || '' })),
   });
 }
 

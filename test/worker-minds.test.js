@@ -41,7 +41,7 @@ function make(name, bindings) {
   }));
 }
 
-const TABLES = ['sessions', 'npcs', 'turns', 'memories', 'rate_limits', 'security_log', 'minds', 'tellings', 'prayers', 'faith', 'talks', 'spend'];
+const TABLES = ['prayer_echoes', 'sessions', 'npcs', 'turns', 'memories', 'rate_limits', 'security_log', 'minds', 'tellings', 'prayers', 'faith', 'talks', 'spend'];
 
 async function schemaInto(worker) {
   const d = await worker.getD1Database('DB');
@@ -260,17 +260,39 @@ test('a prayer reaches the god, and the answer stays with the villager', async (
   const waiting = await post('/god/prayers', me);
   assert.deepEqual(waiting.body.prayers, [{
     id: r.body.prayer.id, npcId: 'villager_Ketil', name: 'Ketil', god: 'thor', kind: 'protection', words: 'Thor, keep the dead from my door.', gameDay: 3,
+    faith: 5, mood: waiting.body.prayers[0].mood, prayed: 1, heard: 0, unheard: 0,
   }]);
+  assert.deepEqual(waiting.body.answered, []);
 
   const a = await post('/god/answer', { ...me, prayerId: r.body.prayer.id, answer: 'granted', gameDay: 3 });
   assert.deepEqual(a.body, { answered: true, npcId: 'villager_Ketil' });
   assert.deepEqual(await rows('SELECT npc_id, god, level FROM faith'), [{ npc_id: 'villager_Ketil', god: 'thor', level: 7 }]);
   assert.equal((await post('/god/prayers', me)).body.prayers.length, 0);
 
-  answer = thinks();
+  // answered, with no thought since: the god sees the answer, and nothing after it yet
+  const before = (await post('/god/prayers', me)).body.answered;
+  assert.equal(before.length, 1);
+  assert.deepEqual([before[0].answer, before[0].after, before[0].faith, before[0].heard], ['granted', '', 7, 1]);
+
+  answer = thinks({ thought: 'Thor heard me. The door will hold tonight.' });
   await think();
   assert.match(prompt(), /I prayed to Thor for protection, and it was given to me\./);
   assert.match(prompt(), /Thor: strong/);
+  // the first thought after the answer is kept for the god to read, and a later one does not take its place
+  answer = thinks({ thought: 'Now for the nets.' });
+  await think();
+  const after = (await post('/god/prayers', me)).body.answered;
+  assert.equal(after[0].after, 'Thor heard me. The door will hold tonight.');
+  assert.equal(after[0].afterMood, PLAIN.mood);
+});
+
+test('a god can say no, or come in a dream', async () => {
+  answer = prays();
+  const first = (await think()).body.prayer.id;
+  assert.equal((await post('/god/answer', { ...me, prayerId: first, answer: 'refused', gameDay: 3 })).body.answered, true);
+  assert.deepEqual(await rows('SELECT level FROM faith'), [{ level: 5 }]);          // heard and told no: trust neither grows nor falls
+  assert.match((await rows('SELECT note FROM memories'))[0].note, /I prayed to Thor for protection, and Thor let me know that it would not be given\./);
+  assert.equal((await post('/god/answer', { ...me, prayerId: first, answer: 'no_such', gameDay: 3 })).status, 400);
 });
 
 test('a prayer can be answered only once, and only in its own world', async () => {

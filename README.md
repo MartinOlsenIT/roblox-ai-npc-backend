@@ -108,8 +108,8 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 | `/npc/event` | The game sees something happen (a kill, a rescue) | No |
 | `/npc/think` | A villager's turn to think (the answer says when the next turn is) | Yes |
 | `/npc/told` | A villager's words were really spoken next to the listener | No |
-| `/god/prayers` | A god wants to hear the prayers that still wait | No |
-| `/god/answer` | A god answered a prayer | No |
+| `/god/prayers` | A god wants to hear the prayers that still wait: each with the villager's trust in that god (0 to 10), their mood and how their earlier prayers fared, and under `answered` the newest twelve answers with the first thought the villager had afterwards | No |
+| `/god/answer` | A god answered a prayer: `granted`, `sign`, `spoke`, `punished`, `refused` (heard, and told no) or `dream` | No |
 | `/npc/errand` | What a villager said in a talk that they would do is done, came to nothing, or the other never came | No |
 | `/session/end` | The player leaves | No |
 | `/world/event` | Something happened that people talk about (a god seen, a body found, a far-off king dead) | No |

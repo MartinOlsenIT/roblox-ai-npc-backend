@@ -478,6 +478,7 @@ async function handleSessionEnd(env, body, path) {
       env.DB.prepare('DELETE FROM nights WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM tellings WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM prayers WHERE session_id = ?').bind(sessionId),
+      env.DB.prepare('DELETE FROM prayer_echoes WHERE session_id = ?').bind(sessionId),
     );
   }
   await env.DB.batch(statements);
