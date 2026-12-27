@@ -40,6 +40,7 @@ import {
 } from './common.js';
 import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
 import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction } from './errands.js';
+import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
 import { keeperOf, pageLines } from './book.js';
 import { standingOf, reputeLines, reputeStatements } from './repute.js';
@@ -184,6 +185,9 @@ async function handleMessage(env, body, path) {
   // A game that can carry out what a talk leads to says so, and says which places and people there are (errands.js).
   const doing = readPlanScene(body.scene);
   if (!doing) return badRequest(env, path, 'bad scene', body);
+  // What they really did to the one they talk with, as the game saw it (a key, or "none"): deeds.js.
+  const did = readDid(body.scene);
+  if (did === null) return badRequest(env, path, 'bad scene', body);
 
   const npc = await loadNpc(env, sessionId, npcId);
   if (!npc) return json({ error: 'npc_not_found' }, 404);
@@ -259,6 +263,7 @@ async function handleMessage(env, body, path) {
         made: madeOf(JSON.parse(npc.core)),
         names,
         plan: doing.plan ? planLines({ scene: planScene, playerId, who: aboutId, folk }) : null,
+        did: didLines(did, aboutId, namer({ playerId, names })),
         beliefs: [
           ...beliefLines(
             pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),
@@ -309,7 +314,7 @@ async function handleMessage(env, body, path) {
        ON CONFLICT(session_id, npc_id) DO UPDATE SET speaker = excluded.speaker`,
     ).bind(sessionId, npcId, speaker, sessionId),
     ...(opening ? [addTurn(env, sessionId, npcId, 'opener', opening, now)] : []),
-    addTurn(env, sessionId, npcId, 'player', message, now),
+    addTurn(env, sessionId, npcId, 'player', withDid(message, did), now),
     // (what they then did stands with what they said, so that they know it in the next line and in the memory of the talk)
     addTurn(env, sessionId, npcId, 'npc', (reply.say || '...') + (then.length ? ` (I set out to ${planWords(then, nameOf, aboutId)}. It is not done yet.)` : ''), now),
     env.DB.prepare(
@@ -383,7 +388,7 @@ async function handleEndConversation(env, body, path) {
   if (!(await reserveGlobal(env, Date.now(), todayUtc()))) return json({ saved: false });
 
   const transcript = turns
-    .map((t) => (t.role === 'player' ? `They said: <player_said>${t.text}</player_said>`
+    .map((t) => (t.role === 'player' ? `They said: ${saidWithDid(t.text)}`
       : `${t.role === 'opener' ? 'You spoke first and said' : 'You said'}: ${t.text}`))
     .join('\n');
 
@@ -577,6 +582,6 @@ function turnsToMessages(turns) {
   const opener = turns[0] && turns[0].role === 'opener' ? turns[0].text : '';
   const list = (turns[0] && turns[0].role !== 'player' ? turns.slice(1) : turns).filter((t) => t.role !== 'opener');
   return list.map((t, i) => (t.role === 'player'
-    ? { role: 'user', content: `${i === 0 && opener ? `${openingLine(opener)}\n` : ''}<player_said>${t.text}</player_said>` }
+    ? { role: 'user', content: `${i === 0 && opener ? `${openingLine(opener)}\n` : ''}${saidWithDid(t.text)}` }
     : { role: 'assistant', content: t.text }));
 }

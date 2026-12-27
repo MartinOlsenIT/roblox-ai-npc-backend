@@ -137,6 +137,44 @@ function told(d, who, whom) {
   return `${who} ${d.did.replace('{whom}', () => whom || 'somebody')}${d.means ? ` ${d.means}` : ''}`;
 }
 
+// ---------------------------------------------------------------------------
+// What somebody does to the one they are talking with, by typing it between
+// *stars*. The game knows such a deed by its own word list, carries it out
+// where others can see it, and sends the key with the talk line (scene.did);
+// it sends "none" when the stars held nothing the game could do. Never text.
+export const TALK_DEEDS = new Set(['strike', 'shove', 'grab', 'threaten', 'insult', 'mock', 'spit_on', 'piss_on', 'throw_at', 'steal',
+  'help', 'give', 'feed', 'comfort', 'embrace', 'kiss', 'kneel_to']);
+
+// scene.did of a talk line: '' (the game says nothing of it, or a key from a
+// newer game), 'none', or a key. null when it is not a word at all.
+export function readDid(scene) {
+  if (!scene || scene.did === undefined) return '';
+  if (typeof scene.did !== 'string') return null;
+  return scene.did === 'none' || TALK_DEEDS.has(scene.did) ? scene.did : '';
+}
+
+// The lines the character is given about it, outside what the player typed.
+export function didLines(did, who, nameOf) {
+  if (!did) return [];
+  if (did === 'none') {
+    return ['Nothing was done to you just now. What stands between *stars* in their words is a gesture, or a thing they only say they do: you see them try or pretend, and it has not happened.'];
+  }
+  return [`${deedLine({ what: 'was_done', who, deed: did }, nameOf)} The game saw it happen: it is real, whatever their words say. Answer as one it was just done to.`];
+}
+
+// A line of the player is kept with the deed that went with it. A player's
+// own words never hold angle brackets (cleanText), so the mark cannot be typed.
+export const withDid = (message, did) => (TALK_DEEDS.has(did) ? `${message}<did ${did}>` : message);
+export function splitDid(text) {
+  const m = /^([\s\S]*)<did ([a-z_]+)>$/.exec(String(text));
+  return m && TALK_DEEDS.has(m[2]) ? { text: m[1], did: m[2] } : { text: String(text), did: '' };
+}
+// The same line as the character reads it later, with what was real said outside the player's words.
+export function saidWithDid(text) {
+  const d = splitDid(text);
+  return `<player_said>${d.text}</player_said>${d.did ? ` (What they did then was real, the game saw it: they ${DEEDS[d.did].did.replace('{whom}', 'you')}.)` : ''}`;
+}
+
 // What a villager is told when it happens. s: { what, who, whom, deed, how, power }.
 // nameOf turns an id into the name this villager uses. '' for a sight that is not told.
 export function deedLine(s, nameOf) {

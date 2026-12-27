@@ -509,7 +509,7 @@ export function namer({ playerId, names = {} }) {
 }
 
 // beliefs: lines already written (nights.js), the villager's own settled view of people.
-export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '', world = [], made = null, beliefs = [], plan = null }) {
+export function buildUserContent({ message, scene, memories, playerId, npcId = '', speaker = 'self', mind = null, names = {}, told = [], said = '', world = [], made = null, beliefs = [], plan = null, did = [] }) {
   const nameOf = namer({ playerId, names });
   const when = scene.hour === undefined ? '' : `, ${timeOfDay(scene.hour)}`;
   const weather = scene.weather === undefined ? '' : ` The weather: ${scene.weather}.`;
@@ -535,6 +535,8 @@ export function buildUserContent({ message, scene, memories, playerId, npcId = '
     ...(said ? [openingLine(said, 'You spoke to them first, a moment ago.')] : []),
     // After everything an AI or a player has written, so nothing there can claim it.
     `${whoSpeaks(speaker, npcId, nameOf).line} Only this line tells you who it is.`,
+    // What they really did to you with it, or that they did nothing: the game's word, never theirs (deeds.js).
+    ...did,
     `<player_said>${noTags(message)}</player_said>`,
   ].join('\n');
 }

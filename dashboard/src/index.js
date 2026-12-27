@@ -476,7 +476,7 @@ async function sessionPage(env, sessionId) {
       </table>` : ''}
       ${talk.length > 0 ? html`<h2>Samtale no (blir sletta når samtalen sluttar)</h2>
       ${withWhom && withWhom !== 'self' ? html`<p class="dim">Snakkar med: ${withWhom}</p>` : ''}
-      <ul class="chat">${talk.map((t) => html`<li><span class="who">${t.role === 'player' ? 'Spelar:' : `${n.name}:`}</span>${t.text}</li>`)}</ul>` : ''}
+      <ul class="chat">${talk.map((t) => html`<li><span class="who">${t.role === 'player' ? 'Spelar:' : `${n.name}:`}</span>${String(t.text).replace(/<did ([a-z_]+)>$/, ' (spelet såg det skje: $1)')}</li>`)}</ul>` : ''}
     </section>`;
   });
 
