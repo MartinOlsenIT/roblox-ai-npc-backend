@@ -117,6 +117,16 @@ test('the form: only what is on the menu comes back, in the shape the game runs'
   bad((e) => { e.steps.push(e.steps[0]); return e; }, 'bad_step_count');
   bad((e) => { e.title = '<b>!!</b>'; return e; }, 'no_words');
 
+  // The asking said twice is taken out: a first step "talk with the one who asks", and the asker's own line after a step done elsewhere.
+  const twice = structuredClone(GOOD);
+  twice.steps = [{ ...blank, kind: 'talk', goal: 'Hear Stein out', who: 'Stein', say: [line('Stein', 'My tongs are gone.')] },
+    { ...blank, kind: 'go', goal: 'Go to the cart', place: 'the_cart', say: [line('Stein', 'Go to the cart, and be quick.'), line('', 'The cart stands empty.')] },
+    { ...blank, kind: 'talk', goal: 'Tell Stein', who: 'Stein', say: [line('Stein', 'Empty. So.')] }];
+  assert.deepEqual(sanitizeStoryErrand(twice, menu).errand.steps, [
+    { kind: 'go', goal: 'Go to the cart', place: 'the_cart', say: [{ who: '', text: 'The cart stands empty.' }] },
+    { kind: 'talk', goal: 'Tell Stein', who: 'Stein', say: [{ who: 'Stein', text: 'Empty. So.' }] },
+  ]);
+
   const plain = sanitizeStoryErrand({ ...GOOD, steps: [{ ...blank, kind: 'watch', goal: 'Keep watch at the barrow', place: 'site:Barrow', until: 'day' }], ends: { adds: [{ standing: 'church', by: -1 }], news: 'good_turn' },
     blurb: `${'A long tale of a watch by the barrow. '.repeat(12)}` }, menu);
   assert.deepEqual(plain.errand.steps, [{ kind: 'watch', goal: 'Keep watch at the barrow', place: 'site:Barrow', until: 'day' }]);

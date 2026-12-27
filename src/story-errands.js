@@ -189,6 +189,8 @@ export function buildErrandContent({ menu, gameDay, name, lines = [] }) {
     `("${q(name)} has ... and asks you to ..."). What you ask belongs there. The lines of a step are shown only AFTER that step is done, so they are what came of it:`,
     'after a talk, what the one they talked with answered, in that one\'s own manner; after a search, what was found; never you sending them off.',
     'Your own voice comes back only in a last step or an option where the newcomer stands before you again. Every option has at least one line, and its own end.',
+    'Do not open with a talk with yourself: they have just spoken with you. Nothing may be known in an option that no step showed (if they are to name a thief, a step must have shown who it was).',
+    'A choice has a place only when the choosing truly happens there; home_door is the newcomer\'s own door, not yours.',
     'The options are things the newcomer does. The sentence for the saga (told) must be true whichever option is chosen, so it tells what they did for you and not how it ended.',
     'Keep every name and every thing the same from the blurb to the last line: whose it is, where it was, who was seen.',
     '',
@@ -238,14 +240,16 @@ export function sanitizeStoryErrand(input, menu) {
   const standings = new Set(menu.standings.map((s) => s.id));
   const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
-  const lines = (v) => {
+  // mute: somebody whose words are left out here (the asker, after a step that was not done before them: those words are the
+  // asking over again, and the asking is in the blurb)
+  const lines = (v, mute = null) => {
     const out = [];
     for (const l of (Array.isArray(v) ? v : []).slice(0, F.lines)) {
       if (!isPlainObject(l)) continue;
       const who = str(l.who);
       const text = words(l.text, F.line);
       // (words from somebody who is not on the list are left out; the errand stands without them)
-      if (text && (who === '' || names.has(who))) out.push({ who, text });
+      if (text && (who === '' || names.has(who)) && who !== mute) out.push({ who, text });
     }
     return out.length ? out : undefined;
   };
@@ -267,19 +271,23 @@ export function sanitizeStoryErrand(input, menu) {
   const told = words(input.told, F.told);
   if (!title || !blurb || !told) return no('no_words');
   if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > F.steps) return no('bad_step_count');
+  // The newcomer has just talked with the one who asks: an errand that opens with "talk with me" only says the asking twice.
+  const asked = input.steps.length > 1 && isPlainObject(input.steps[0]) && input.steps[0].kind === 'talk' && str(input.steps[0].who) === menu.from.name
+    ? input.steps.slice(1) : input.steps;
 
   const steps = [];
-  for (const [i, s] of input.steps.entries()) {
+  for (const [i, s] of asked.entries()) {
     if (!isPlainObject(s) || !ERRAND_KINDS.includes(s.kind)) return no('bad_kind');
     const goal = words(s.goal, F.goal);
     if (!goal) return no('no_goal');
     const step = { kind: s.kind, goal };
     const hint = words(s.hint, F.hint);
     if (hint) step.hint = hint;
-    const say = lines(s.say);
+    const last = i === asked.length - 1;
+    const beforeThem = last || (s.kind === 'talk' && str(s.who) === menu.from.name);
+    const say = lines(s.say, beforeThem ? null : menu.from.name);
     if (say) step.say = say;
     const place = str(s.place);
-    const last = i === input.steps.length - 1;
 
     if (s.kind === 'go') {
       if (!places.has(place)) return no('bad_place');
