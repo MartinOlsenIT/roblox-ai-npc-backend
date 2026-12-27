@@ -281,6 +281,9 @@ test('a cry for help is a step of the talk, where the game can carry it', async 
   assert.equal(r.body.then[0].with, '4242');
   assert.equal(planWords(r.body.then, (id) => id, '4242'), 'cry out for help, then run');
   assert.equal((await say('x', { cries: 'yes' })).status, 400);
+  // those who hear it know who cried
+  await post('/npc/think', { ...villager('Aud'), scene: { place: 'well', gameDay: 4, hour: 12, people: ['villager_Ketil'], places: ['well'], sights: [{ what: 'heard_cry', who: 'villager_Ketil' }] } });
+  assert.match(prompt(), /You heard Ketil cry out for help, close by\./);
 });
 
 test('a scene that is wrong is refused, and the pieces hold by themselves', async () => {

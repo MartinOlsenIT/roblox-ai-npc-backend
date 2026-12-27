@@ -42,6 +42,7 @@ export const SIGHTS = {
   found_body: 'You found {who} lying dead.',
   found_drained: 'You found {who} lying dead, white and without a drop of blood.',
   heard_scream: 'You heard a scream.',
+  heard_cry: 'You heard {who} cry out for help, close by.',
   was_bitten: '{who} bit you and drank from you, and you live.',
   was_hurt: '{who} hurt you.',
   was_helped: '{who} helped you.',
