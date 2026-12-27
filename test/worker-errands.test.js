@@ -281,6 +281,10 @@ test('a cry for help is a step of the talk, where the game can carry it', async 
   assert.equal(r.body.then[0].with, '4242');
   assert.equal(planWords(r.body.then, (id) => id, '4242'), 'cry out for help, then run');
   assert.equal((await say('x', { cries: 'yes' })).status, 400);
+  // it is remembered as a cry, not as a word kept
+  await post('/npc/errand', { ...me, errandId: r.body.errandId, state: 'done', gameDay: 4 });
+  const cried = await rows("SELECT event_type, mood, note FROM memories WHERE npc_id = 'villager_Ketil' AND event_type = 'cried_out'");
+  assert.deepEqual(cried, [{ event_type: 'cried_out', mood: 'afraid', note: 'I cried out for help against the newcomer, so that all could hear.' }]);
   // those who hear it know who cried
   await post('/npc/think', { ...villager('Aud'), scene: { place: 'well', gameDay: 4, hour: 12, people: ['villager_Ketil'], places: ['well'], sights: [{ what: 'heard_cry', who: 'villager_Ketil' }] } });
   assert.match(prompt(), /You heard Ketil cry out for help, close by\./);

@@ -223,6 +223,8 @@ export function errandMemory(errand, state, nameOf) {
   const words = planWords(errand.steps, nameOf, errand.asker);
   if (!words) return null;
   const who = nameOf(errand.asker);
+  // (a cry for help is no word given: it is remembered as what it was, however the rest went)
+  if (errand.steps.some((s) => s.do === 'cry_out')) return { eventType: 'cried_out', mood: 'afraid', importance: 6, note: `I cried out for help against ${who}, so that all could hear.` };
   if (state === 'done') return { eventType: 'kept_word', mood: 'calm', importance: 4, note: `I told ${who} that I would ${words}, and I did.` };
   if (state === 'broken') return { eventType: 'broke_word', mood: 'sad', importance: 5, note: `I told ${who} that I would ${words}, and it came to nothing.` };
   if (state === 'stood_up') return { eventType: 'stood_up', mood: 'betrayed', importance: 6, note: `I did as I told ${who} I would (${words}), and they never came.` };
