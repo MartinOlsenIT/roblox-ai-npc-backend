@@ -267,6 +267,22 @@ test('a talk moves how far they trust the one they talk with, a step at a time',
   assert.equal((await rows('SELECT COUNT(*) AS n FROM regards'))[0].n, 1);
 });
 
+test('a cry for help is a step of the talk, where the game can carry it', async () => {
+  answer.npc_reply = { say: 'Help! He means to kill me!', action: 'refuse', regard: 'afraid', then: [step({ do: 'cry_out', say: 'Help! Help!' }), step({ do: 'flee' })] };
+  // an older game: the cry is left out, and nothing is said of it
+  let r = await say('Give me your silver or I cut you.');
+  assert.doesNotMatch(prompt(), /cry out for help/);
+  assert.deepEqual(r.body.then.map((s) => s.do), ['flee']);
+  // a game that can carry it
+  r = await say('Give me your silver or I cut you.', { cries: true, gameDay: 4 });
+  assert.match(prompt(), /You can cry out for help \(the step "cry_out"\)/);
+  assert.deepEqual(r.body.then.map((s) => s.do), ['cry_out', 'flee']);
+  assert.equal(r.body.then[0].say, 'Help! Help!');
+  assert.equal(r.body.then[0].with, '4242');
+  assert.equal(planWords(r.body.then, (id) => id, '4242'), 'cry out for help, then run');
+  assert.equal((await say('x', { cries: 'yes' })).status, 400);
+});
+
 test('a scene that is wrong is refused, and the pieces hold by themselves', async () => {
   assert.equal((await say('Hello.', { places: 'well' })).status, 400);
   assert.equal((await say('Hello.', { plan: 'yes' })).status, 400);

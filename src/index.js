@@ -252,7 +252,7 @@ async function handleMessage(env, body, path) {
   // Whom one can fetch or carry word to: the living, and only those the game says are in the world now.
   const folk = otherPeople(nameRows.results, npcId, goneRows.results, scene.gameDay)
     .filter((p) => !p.gone && (doing.folk === null || doing.folk.includes(p.id)));
-  const planScene = { ...scene, places: doing.places, people: doing.people, acts: doing.acts, eyes: doing.eyes };
+  const planScene = { ...scene, places: doing.places, people: doing.people, acts: doing.acts, eyes: doing.eyes, cries: doing.cries };
 
   const history = turnsToMessages(turnRows.results.reverse());
   // Only the first line of a talk can be an answer to what the character called out.

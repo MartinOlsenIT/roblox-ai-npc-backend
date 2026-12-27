@@ -28,7 +28,7 @@ export const REPLY_ACTIONS = ['none', 'refuse', 'safety_break'];
 
 // The scene of a talk, from a game that can carry out a plan. null: the scene is wrong. undefined fields stay out.
 export function readPlanScene(scene) {
-  if (scene.plan === undefined) return { plan: false, places: [], people: [], folk: null, acts: false, eyes: false };
+  if (scene.plan === undefined) return { plan: false, places: [], people: [], folk: null, acts: false, eyes: false, cries: false };
   if (typeof scene.plan !== 'boolean') return null;
   const list = (value, max) => (Array.isArray(value) && value.length <= max && value.every(validateId) ? [...new Set(value)] : null);
   const places = scene.places === undefined ? [] : list(scene.places, MIND_LIMITS.listMax);
@@ -36,7 +36,8 @@ export function readPlanScene(scene) {
   const folk = scene.folk === undefined ? null : list(scene.folk, ERRAND.folkMax);
   if (!places || !people || (scene.folk !== undefined && !folk)) return null;
   if (scene.acts !== undefined && typeof scene.acts !== 'boolean') return null;
-  return { plan: scene.plan, places, people, folk, acts: scene.acts === true, eyes: true };
+  if (scene.cries !== undefined && typeof scene.cries !== 'boolean') return null;
+  return { plan: scene.plan, places, people, folk, acts: scene.acts === true, eyes: true, cries: scene.cries === true };
 }
 
 // How a line of a talk left them toward the one they talk with. It moves their trust in that one a step (regards), and the
@@ -99,11 +100,12 @@ export function npcReplyTool() {
                   'lead: walk ahead of them to the place in "at" and show the way. fetch: go and bring back the villager in "with". ' +
                   'talk_to: go to the villager in "with" and say the words in "say" to them (carrying word). stroll: go to the place in "at". ' +
                   'work, rest, go_home, hide: leave this talk for that. kneel: go down on your knees where you stand. flee: run from them. ' +
-                  'attack: go at the one in "with" with your fists. act: do the deed in "deed" to the one in "with".',
+                  'attack: go at the one in "with" with your fists. act: do the deed in "deed" to the one in "with". ' +
+                  'cry_out: shout for help, with the words in "say"; only where you are told that you can.',
               },
               at: text('One of the places you can go to, or "here".'),
               with: text('The id of the person the step is about, from the lists you are given. Otherwise "nobody".'),
-              say: text('For talk_to, fetch, attack and act: words you speak aloud as you do it, one short sentence under 140 characters. Otherwise "".'),
+              say: text('For talk_to, fetch, attack, act and cry_out: words you speak aloud as you do it, one short sentence under 140 characters. Otherwise "".'),
               reply: text('For talk_to: what the villager answers, in their own manner, under 140 characters. Otherwise "".'),
               about: text('For talk_to: the id of the person your words are about, or "nobody".'),
               deed: { type: 'string', enum: ['none', ...ACTS], description: 'For act: what you do to them. Otherwise "none".' },
@@ -145,6 +147,8 @@ export function planLines({ scene, playerId, who, folk = [] }) {
       'What would shame you, endanger you, cost you dear or harm another you weigh against who is asking and what you hold them to be. Nobody talks you into what you would never do.',
     '- If you refuse, the action is "refuse" and "then" is empty, unless you walk away from them (go_home, work, flee) or answer with your hands.',
     '- Most answers in a talk need no step at all: then "then" is empty and you stand and talk on.',
+    ...(scene.cries ? ['- You can cry out for help (the step "cry_out"): everybody within hearing hears it and those who dare come running. ' +
+      'It is for real fear or real wrong, when they threaten you, lay hands on you or will not leave you be. Nobody cries out over hard words alone.'] : []),
   ];
 }
 
@@ -176,6 +180,7 @@ export function stepWords(step, nameOf, asker = null) {
     case 'wait': return place ? `wait for ${them} at ${place}` : `wait here for ${them}`;
     case 'lead': return `show ${them} the way to ${place}`;
     case 'fetch': return `fetch ${them}`;
+    case 'cry_out': return 'cry out for help';
     case 'talk_to': return `carry word to ${them}`;
     case 'stroll': return place ? `go to ${place}` : 'walk off';
     case 'work': return 'go back to my work';
