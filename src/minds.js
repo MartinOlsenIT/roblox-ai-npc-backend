@@ -67,7 +67,11 @@ export const SIGHTS = {
   sky_turned: '',
   // What the weather has done to the ground (how: one of LAND; gone: it is over).
   land_turned: '',
+  // Ground a god's deed has marked for good (tip: the game's own line about what was done there; who: the god).
+  hallowed_ground: '',
 };
+const hallowedLine = (s) => `You are at ground that a god has marked for good. What is told of it: "${s.tip}". ` +
+  'People hold such ground holy: nobody harms it, some leave a gift or pray there, some keep well away from it.';
 const LAND = {
   flood: ['Water has risen over the low meadows by the river: the valley floods. Byres, boats and stores near the water are in danger.', 'The flood water has drawn back from the meadows, and left mud behind.'],
   puddles: ['The rain stands in pools on the paths and in the yards, and everything is mud.', 'The pools on the paths have dried up.'],
@@ -188,6 +192,11 @@ export function validateThinkRequest(body) {
       }
       continue;
     }
+    if (s.what === 'hallowed_ground') {
+      const tip = ownWords(s.tip, 160);
+      if (tip) seen.push({ what: s.what, who: s.who || null, tip });
+      continue;
+    }
     if (s.what === 'land_turned') {
       if (Object.hasOwn(LAND, s.how)) seen.push({ what: s.what, who: null, how: s.how, gone: s.gone === true });
       continue;
@@ -304,7 +313,7 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
   const visitor = guestIn(scene) || playerId;
   const god = isGod(visitor) ? nameOf(visitor) : null;
   const them = visitor === playerId ? 'the newcomer' : (god || nameOf(visitor));
-  const seenLine = (s) => (isDeed(s) ? deedLine(s, nameOf) : s.what === 'sky_turned' ? skyLine(s, nameOf) : s.what === 'land_turned' ? LAND[s.how][s.gone ? 1 : 0] : SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone')));
+  const seenLine = (s) => (isDeed(s) ? deedLine(s, nameOf) : s.what === 'sky_turned' ? skyLine(s, nameOf) : s.what === 'land_turned' ? LAND[s.how][s.gone ? 1 : 0] : s.what === 'hallowed_ground' ? hallowedLine(s) : SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone')));
   const lines = [
     `It is day ${scene.gameDay}, ${timeOfDay(scene.hour)}. The weather: ${scene.weather}.`,
     ...madeLines(made, scene.gameDay),

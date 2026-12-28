@@ -385,3 +385,9 @@ test('what the weather does to the ground is told, and a flood is a thing to pra
   assert.ok(r.body.prayer);
   assert.equal((await rows('SELECT * FROM memories WHERE source = ?', 'game')).length, 0);
 });
+
+test('ground a god has marked is told in the game\'s own words for it', async () => {
+  const r = await think({}, { sights: [{ what: 'hallowed_ground', who: 'thor', tip: 'Thor struck the earth here and it sank' }, { what: 'hallowed_ground', tip: 7 }] });
+  assert.equal(r.status, 200);
+  assert.match(prompt(), /What just happened:\n- You are at ground that a god has marked for good\. What is told of it: "Thor struck the earth here and it sank"\. People hold such ground holy.*\n\n/);
+});
