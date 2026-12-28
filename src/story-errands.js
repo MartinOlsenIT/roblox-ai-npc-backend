@@ -142,7 +142,7 @@ export function errandEndMemories({ cast, option, askerId, askerName, title }) {
   const asker = chosen !== null ? cast.parts.find((p) => p.npcId === askerId && p.at === chosen) : null;
   out.push({
     npcId: askerId, type: 'errand_done', importance: 7,
-    note: `The newcomer did what I asked of them (${quote(title)}).${chosen !== null ? ` At the end they chose: ${quote(cast.options[chosen - 1])}.` : ''}${asker ? ` I said: ${quote(asker.line)}` : ''}`,
+    note: `The newcomer did what I asked of them (${quote(title)}).${chosen !== null ? ` At the end they chose: ${quote(String(cast.options[chosen - 1]).replace(/[.!?]+$/, ''))}.` : ''}${asker ? ` I said: ${quote(asker.line)}` : ''}`,
   });
   for (const npcId of new Set(cast.parts.map((p) => p.npcId))) {
     if (npcId === askerId) continue;
@@ -225,6 +225,9 @@ const AGAIN = {
   bad_place: 'a place in it is not on the list of places.',
   choice_not_last: 'the choice was not the last step.',
   too_few_options: 'the choice had fewer than two usable options.',
+  blurb_long: `the blurb was longer than ${ERRAND_FORM.blurb} characters and had to be cut: at most three short sentences, the asking among them.`,
+  line_long: `a line was longer than ${ERRAND_FORM.line} characters and had to be cut: one or two short sentences a line.`,
+  seasons: 'it spoke of a season or a feast of the year (summer, winter, snow, Yule), and the game has none.',
 };
 
 // again: why the answer before this one could not be used (a fixed key), when this is the second asking.
@@ -309,8 +312,23 @@ function words(value, max) {
   return /\p{L}\p{L}/u.test(s) ? s : '';
 }
 
+// Whole sentences of a fitting length: like words(), but what is too long is cut after its last whole sentence where there is
+// one in the latter half, so that nothing shown to the player stops in the middle of a thought. onCut() is told when it cut.
+function sentences(value, max, onCut = () => {}) {
+  const full = cleanText(value, max * 6).replace(/\*[^*]*\*/g, ' ').replace(/\s+/g, ' ').trim();
+  const s = words(value, max);
+  if (full.length <= max || !s) return s;
+  onCut();
+  const end = Math.max(s.lastIndexOf('. '), s.lastIndexOf('! '), s.lastIndexOf('? '));
+  return end > max / 2 ? s.slice(0, end + 1) : s;
+}
+
+// The game has no seasons and no feasts of the year; an errand that speaks of them is asked for once more.
+const SEASONS = /\b(snow|snows|frost|winter|midwinter|summer|midsummer|autumn|yule)\b/i;
+
 // What the AI wrote, made into the game's form. Anything not on the menu and the whole errand is void: half an errand is
-// never run. -> { ok: true, errand, shape } | { ok: false, why } (why: a fixed key, for the log)
+// never run. -> { ok: true, errand, shape, flaws } | { ok: false, why } (why and flaws: fixed keys, for the log and for the
+// second asking; an errand with flaws can be run, but a better one is worth one more asking)
 export function sanitizeStoryErrand(input, menu) {
   const F = ERRAND_FORM;
   const no = (why) => ({ ok: false, why });
@@ -322,12 +340,13 @@ export function sanitizeStoryErrand(input, menu) {
 
   // mute: somebody whose words are left out here (the asker, after a step that was not done before them: those words are the
   // asking over again, and the asking is in the blurb)
+  const flaws = new Set();
   const lines = (v, mute = null) => {
     const out = [];
     for (const l of (Array.isArray(v) ? v : []).slice(0, F.lines)) {
       if (!isPlainObject(l)) continue;
       const who = str(l.who);
-      const text = words(l.text, F.line);
+      const text = sentences(l.text, F.line, () => flaws.add('line_long'));
       // (words from somebody who is not on the list are left out; the errand stands without them)
       if (text && (who === '' || names.has(who)) && who !== mute) out.push({ who, text });
     }
@@ -347,8 +366,8 @@ export function sanitizeStoryErrand(input, menu) {
   };
 
   const title = words(input.title, F.title);
-  const blurb = words(input.blurb, F.blurb);
-  const told = words(input.told, F.told);
+  const blurb = sentences(input.blurb, F.blurb, () => flaws.add('blurb_long'));
+  const told = sentences(input.told, F.told);
   if (!title || !blurb || !told) return no('no_words');
   if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > F.steps) return no('bad_step_count');
   // The newcomer has just talked with the one who asks: an errand that opens with "talk with me" only says the asking twice.
@@ -427,5 +446,6 @@ export function sanitizeStoryErrand(input, menu) {
 
   const errand = { title, blurb, told, steps };
   if (steps.at(-1).kind !== 'choice') errand.ends = ending(input.ends);
-  return { ok: true, errand, shape: steps.map((s) => s.kind).join(',') };
+  if (SEASONS.test(JSON.stringify(errand))) flaws.add('seasons');
+  return { ok: true, errand, shape: steps.map((s) => s.kind).join(','), flaws: [...flaws] };
 }

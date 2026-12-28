@@ -66,19 +66,25 @@ export async function handleStoryErrand(env, body, path) {
   const wanted = env.ERRAND_MODEL || usual;
   // Asked once more when what came back cannot be used; the second time always of the usual model, which is quick and cheap.
   const spent = { microUsd: 0 };
+  // An answer that can be run but has a flaw a word can mend (cut off, a season) is kept, and a better one asked for once.
   let made = null;
   let model = wanted;
+  let spare = null;
   const turnedDown = [];
   for (const m of [wanted, usual]) {
-    model = m;
     const input = await askCharacter(env, {
       npc, messages: [{ role: 'user', content: wordsFor(turnedDown.at(-1) || '') }], tool: 'story_errand', only: storyErrandTool(), purpose: 'errand',
       room: ERRAND.room, model: m === usual ? null : m, spent,
     });
     const result = input ? sanitizeStoryErrand(input, menu) : { ok: false, why: 'no_answer' };
-    if (result.ok) { made = result; break; }
-    turnedDown.push(result.why);
+    if (result.ok && !result.flaws.length) { made = result; model = m; break; }
+    if (result.ok) {
+      if (spare && spare.result.flaws.length <= result.flaws.length) break;
+      spare = { result, model: m };
+      turnedDown.push(result.flaws[0]);
+    } else turnedDown.push(result.why);
   }
+  if (!made && spare) { made = spare.result; model = spare.model; }
   if (!made) {
     // Why, as a fixed key: never the words themselves.
     console.error('story errand could not be used', turnedDown.join(','));

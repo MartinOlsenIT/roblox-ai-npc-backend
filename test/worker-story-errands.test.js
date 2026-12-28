@@ -229,11 +229,29 @@ test('an answer that cannot be used is asked for once more, and then given up', 
   assert.equal(calls.length, 2);
   assert.equal((await w.rows('SELECT micro_usd FROM story_errands'))[0].micro_usd, 1400);
 
+  // One that can be run but speaks of a feast of the year, or is cut off: a better one is asked for once, with the reason said.
+  // If none better comes, the first is used all the same.
+  const yule = structuredClone(GOOD);
+  yule.title = 'The tongs before Yule';
+  yule.blurb = `${'Stein the smith has lost his best tongs. '.repeat(8)}He asks you to find them.`;
+  answers = [yule, GOOD];
+  calls.length = 0;
+  const better = await w.post('/story/errand', ask());
+  assert.equal(calls.length, 2);
+  assert.equal(better.body.errand.title, 'The tongs that walked');
+  assert.match(calls[1].messages[0].content, /Your answer before this one could not be used: the blurb was longer than 260 characters/);
+  answers = [yule];
+  calls.length = 0;
+  const same = await w.post('/story/errand', ask());
+  assert.equal(calls.length, 2);
+  assert.equal(same.body.errand.title, 'The tongs before Yule');
+  assert.match(same.body.errand.blurb, /^(Stein the smith has lost his best tongs\. ?){6}$/);
+
   answers = [broken];
   const none = await w.post('/story/errand', ask());
   assert.equal(none.status, 502);
   assert.deepEqual(none.body, { error: 'ai_unavailable', why: ['bad_place', 'bad_place'] });
-  assert.equal((await w.rows('SELECT id FROM story_errands')).length, 1);
+  assert.equal((await w.rows('SELECT id FROM story_errands')).length, 3);
 });
 
 test('somebody else\'s world, an unknown villager and a bad menu are refused before anything is paid for', async () => {
