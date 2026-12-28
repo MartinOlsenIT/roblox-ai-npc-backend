@@ -94,6 +94,65 @@ export function validateErrandJudged(body) {
   return { ok: true, value: { sessionId, playerId, errandId, taken, why: taken ? '' : cleanText(body.why, 160) } };
 }
 
+// POST /story/errand/ended {sessionId, playerId, errandId, option?, gameDay?}: the game says that an errand it took has been
+// done to its end. option is the place of the chosen option, counted from 1 as the options were sent, or absent with no choice.
+export function validateErrandEnded(body) {
+  if (!isPlainObject(body)) return fail('body must be an object');
+  const { sessionId, playerId, errandId, option, gameDay } = body;
+  if (!validateId(sessionId)) return fail('bad sessionId');
+  if (!validateId(playerId)) return fail('bad playerId');
+  if (!isInt(errandId, 1, Number.MAX_SAFE_INTEGER)) return fail('bad errandId');
+  if (option !== undefined && option !== null && !isInt(option, 1, ERRAND_FORM.options)) return fail('bad option');
+  if (gameDay !== undefined && gameDay !== null && !isInt(gameDay, 0, 10000000)) return fail('bad gameDay');
+  return { ok: true, value: { sessionId, playerId, errandId, option: option ?? null, gameDay: gameDay ?? null } };
+}
+
+// Who has a part in an errand, kept beside it until the game says how it ended: the options' words, and the first thing each
+// villager says in the steps (at 0) and in each option (at 1, 2, 3). ids: name -> npc id of those the backend knows.
+export function errandCast(errand, ids) {
+  const parts = [];
+  const add = (say, at) => {
+    const seen = new Set();
+    for (const l of say || []) {
+      if (!l.who || !ids[l.who] || seen.has(l.who)) continue;
+      seen.add(l.who);
+      if (at === 0 && parts.some((p) => p.at === 0 && p.npcId === ids[l.who])) continue;
+      parts.push({ npcId: ids[l.who], at, line: l.text });
+    }
+  };
+  let options = [];
+  for (const s of errand.steps) {
+    add(s.say, 0);
+    if (s.kind === 'choice') {
+      options = s.options.map((o) => o.text);
+      s.options.forEach((o, i) => add(o.say, i + 1));
+    }
+  }
+  return { options, parts };
+}
+
+// What each of them remembers when it is over: [{ npcId, type, importance, note }]. The one who asked remembers that it was
+// done and what was chosen; the others, that the newcomer came to them about it, and what they answered.
+export function errandEndMemories({ cast, option, askerId, askerName, title }) {
+  const chosen = option !== null && cast.options[option - 1] ? option : null;
+  const quote = (s) => `"${String(s).replace(/"/g, "'")}"`;
+  const mine = (npcId) => cast.parts.find((p) => p.npcId === npcId && p.at === chosen && chosen !== null)
+    || cast.parts.find((p) => p.npcId === npcId && p.at === 0);
+  const out = [];
+  const asker = chosen !== null ? cast.parts.find((p) => p.npcId === askerId && p.at === chosen) : null;
+  out.push({
+    npcId: askerId, type: 'errand_done', importance: 7,
+    note: `The newcomer did what I asked of them (${quote(title)}).${chosen !== null ? ` At the end they chose: ${quote(cast.options[chosen - 1])}.` : ''}${asker ? ` I said: ${quote(asker.line)}` : ''}`,
+  });
+  for (const npcId of new Set(cast.parts.map((p) => p.npcId))) {
+    if (npcId === askerId) continue;
+    const part = mine(npcId);
+    if (!part) continue; // (they speak only in an option that was not chosen: for them nothing happened)
+    out.push({ npcId, type: 'errand_part', importance: 5, note: `The newcomer came to me on an errand for ${askerName} (${quote(title)}). I told them: ${quote(part.line)}` });
+  }
+  return out;
+}
+
 export function storyErrandTool() {
   const F = ERRAND_FORM;
   const text = (description) => ({ type: 'string', description });

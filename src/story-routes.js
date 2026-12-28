@@ -10,7 +10,10 @@ import { json, badRequest, logSecurity, loadNpc, toMemory, takeAllowance, askCha
 import { pickMemories, memoryLine, namer, noTags } from './lib.js';
 import { cutAtWord } from './minds.js';
 import { regardLine } from './errands.js';
-import { ERRAND, validateErrandAsk, validateErrandJudged, storyErrandTool, buildErrandContent, sanitizeStoryErrand } from './story-errands.js';
+import {
+  ERRAND, validateErrandAsk, validateErrandJudged, validateErrandEnded, storyErrandTool, buildErrandContent, sanitizeStoryErrand,
+  errandCast, errandEndMemories,
+} from './story-errands.js';
 
 // ---------------------------------------------------------------------------
 // POST /story/errand
@@ -86,6 +89,10 @@ export async function handleStoryErrand(env, body, path) {
     `INSERT INTO story_errands (session_id, npc_id, game_day, title, blurb, shape, model, state, micro_usd, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'written', ?, ?) RETURNING id`,
   ).bind(sessionId, npcId, gameDay, made.errand.title, made.errand.blurb, made.shape, model, spent.microUsd, Date.now()).first();
+  // Who speaks in it, kept until the game says how it ended (then each of them remembers their part).
+  const ids = Object.fromEntries(nameRows.results.map((r) => [r.name, r.npc_id]));
+  await env.DB.prepare("INSERT INTO story_errand_ends (errand_id, session_id, parts, state) VALUES (?, ?, ?, 'open')")
+    .bind(row.id, sessionId, JSON.stringify(errandCast(made.errand, ids))).run();
   // (which model wrote it and what it cost: for whoever tries the models against each other; the game reads neither)
   return json({ errand: made.errand, errandId: row.id, wroteWith: model, microUsd: spent.microUsd });
 }
@@ -118,4 +125,42 @@ export async function handleStoryErrandJudged(env, body, path) {
     ).bind(sessionId, row.npc_id, playerId, `I asked the newcomer to do something for me ("${row.title}"): ${row.blurb}`, row.game_day, Date.now()).run();
   }
   return json({ recorded: true });
+}
+
+// ---------------------------------------------------------------------------
+// POST /story/errand/ended
+// ---------------------------------------------------------------------------
+
+export async function handleStoryErrandEnded(env, body, path) {
+  const checked = validateErrandEnded(body);
+  if (!checked.ok) return badRequest(env, path, checked.error, body);
+  const { sessionId, playerId, errandId, option, gameDay } = checked.value;
+
+  const session = await env.DB.prepare('SELECT player_id, ended_at FROM sessions WHERE id = ?').bind(sessionId).first();
+  if (!session || session.player_id !== playerId) {
+    await logSecurity(env, 'wrong_session', 'story errand ended', sessionId, playerId);
+    return json({ error: 'forbidden' }, 403);
+  }
+  // Only an errand the game took can end, and it ends once: one statement decides it.
+  const errand = await env.DB.prepare(
+    `SELECT e.npc_id, e.title, e.game_day, n.name FROM story_errands e JOIN npcs n ON n.session_id = e.session_id AND n.npc_id = e.npc_id
+     WHERE e.id = ? AND e.session_id = ? AND e.state = 'taken'`,
+  ).bind(errandId, sessionId).first();
+  if (!errand) return json({ recorded: false });
+  const end = await env.DB.prepare(
+    "UPDATE story_errand_ends SET state = 'ended', option = ?, ended_at = ? WHERE errand_id = ? AND session_id = ? AND state = 'open' RETURNING parts",
+  ).bind(option, Date.now(), errandId, sessionId).first();
+  if (!end) return json({ recorded: false });
+  if (session.ended_at !== null) return json({ recorded: true, remembered: 0 });
+
+  let cast = { options: [], parts: [] };
+  try { cast = JSON.parse(end.parts); } catch { /* (kept as nobody's part) */ }
+  const memories = errandEndMemories({ cast, option, askerId: errand.npc_id, askerName: errand.name, title: errand.title });
+  const day = gameDay ?? errand.game_day;
+  // (AI text written from what they remember of talks: source 'chat', so it goes the way of those memories at the session's end)
+  await env.DB.batch(memories.map((m) => env.DB.prepare(
+    `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+     VALUES (?, ?, 'chat', ?, ?, 'calm', ?, ?, ?, ?)`,
+  ).bind(sessionId, m.npcId, playerId, m.type, m.importance, m.note, day, Date.now())));
+  return json({ recorded: true, remembered: memories.length });
 }

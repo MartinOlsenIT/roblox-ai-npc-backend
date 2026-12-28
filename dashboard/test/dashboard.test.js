@@ -100,6 +100,7 @@ before(async () => {
     db.prepare("INSERT INTO errands (session_id, npc_id, asker, steps, state, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 'thor', '<script>', 'open', 4, ?)").bind(now),
     db.prepare("INSERT INTO sagas (session_id, game_day, created_at) VALUES ('s_1234567890', 7, ?)").bind(now),
     db.prepare("INSERT INTO story_errands (session_id, npc_id, game_day, title, blurb, shape, model, state, why, micro_usd, created_at) VALUES ('s_1234567890', 'villager_Aud', 4, 'The tongs <script>', 'Aud asks you to find them.', 'look,talk,choice', 'claude-haiku-5-5', 'taken', '', 700, ?)").bind(now),
+    db.prepare(`INSERT INTO story_errand_ends (errand_id, session_id, parts, state, option, ended_at) SELECT id, session_id, '{"options":["Tell <him>","Say nothing"],"parts":[]}', 'ended', 1, ? FROM story_errands WHERE state = 'taken'`).bind(now),
     db.prepare("INSERT INTO story_errands (session_id, npc_id, game_day, title, blurb, shape, model, state, why, micro_usd, created_at) VALUES ('s_1234567890', 'villager_Aud', 5, 'A watch', 'Aud asks you to watch.', 'watch', 'claude-opus-5-6', 'turned_down', 'step 1: no such place: <script>', 28000, ?)").bind(now),
   ]);
 });
@@ -269,7 +270,7 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(body, /<td>thor<\/td>\s*<td><\/td>\s*<td><span class="tag game">held på<\/span><\/td>/);
   // Errands the AI wrote for the story screen: what, by whom, with which model, at what cost, and whether the game took it.
   assert.match(body, /Ærend AI-en har skrive til historia \(2\)/);
-  assert.match(body, /<td>The tongs &lt;script&gt;<\/td>\s*<td class="text">Aud asks you to find them\.<\/td>\s*<td>leite, så snakke med nokon, så eit val<\/td>\s*<td>den vesle \(Haiku\)<\/td>\s*<td>\$0\.0007<\/td>\s*<td><span class="tag">teke inn i spelet<\/span><\/td>/);
+  assert.match(body, /<td>The tongs &lt;script&gt;<\/td>\s*<td class="text">Aud asks you to find them\.<\/td>\s*<td>leite, så snakke med nokon, så eit val<\/td>\s*<td>den vesle \(Haiku\)<\/td>\s*<td>\$0\.0007<\/td>\s*<td><span class="tag">fullført<\/span> <span class="dim">spelaren valde: «Tell &lt;him&gt;»<\/span><\/td>/);
   assert.match(body, /<td>den store \(Opus\)<\/td>\s*<td>\$0\.0280<\/td>\s*<td>avvist av spelet <span class="dim">\(step 1: no such place: &lt;script&gt;\)<\/span><\/td>/);
   // The telling at the end: the finished one, not one that was only begun.
   assert.match(body, /Soga til slutt: heile soga fortald til spelaren \(1\)/);

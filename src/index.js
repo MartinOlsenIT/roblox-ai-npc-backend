@@ -45,7 +45,7 @@ import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
 import { keeperOf, pageLines } from './book.js';
 import { standingOf, reputeLines, reputeStatements } from './repute.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer, handleErrand } from './mind-routes.js';
-import { handleStoryErrand, handleStoryErrandJudged } from './story-routes.js';
+import { handleStoryErrand, handleStoryErrandJudged, handleStoryErrandEnded } from './story-routes.js';
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement,
   goneStatement,
@@ -101,6 +101,7 @@ const GAME_ROUTES = {
   '/world/telling': handleTelling,
   '/story/errand': handleStoryErrand,
   '/story/errand/judged': handleStoryErrandJudged,
+  '/story/errand/ended': handleStoryErrandEnded,
 };
 
 async function route(request, env, ctx) {
@@ -500,6 +501,7 @@ async function handleSessionEnd(env, body, path) {
       env.DB.prepare('DELETE FROM regards WHERE session_id = ?').bind(sessionId),
       // (errands for the story screen are written from what a villager remembers of talks)
       env.DB.prepare('DELETE FROM story_errands WHERE session_id = ?').bind(sessionId),
+      env.DB.prepare('DELETE FROM story_errand_ends WHERE session_id = ?').bind(sessionId),
     );
   }
   await env.DB.batch(statements);

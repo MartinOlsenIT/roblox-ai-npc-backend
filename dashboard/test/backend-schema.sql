@@ -331,3 +331,17 @@ CREATE TABLE IF NOT EXISTS story_errands (
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS story_errands_by_session ON story_errands (session_id, id);
+
+-- Who has a part in an errand the AI wrote, kept beside it until the game says how it ended. Then each of them gets a
+-- memory of their part. parts is JSON: the options' words and each villager's first line in the steps and in each option.
+-- AI text: deleted when the session ends, unless KEEP_CHAT_MEMORY.
+CREATE TABLE IF NOT EXISTS story_errand_ends (
+  errand_id   INTEGER PRIMARY KEY,
+  session_id  TEXT NOT NULL,
+  parts       TEXT NOT NULL,           -- JSON
+  state       TEXT NOT NULL,           -- open, ended
+  option      INTEGER,                 -- which option the player chose, from 1, or null with no choice
+  ended_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS story_errand_ends_by_session ON story_errand_ends (session_id);
+

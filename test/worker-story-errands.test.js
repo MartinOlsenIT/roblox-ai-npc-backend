@@ -186,6 +186,21 @@ test('a villager is asked for an errand: one own tool, the menu in the words, th
   assert.equal(memory.length, 1);
   assert.match(memory[0].note, /^I asked the newcomer to do something for me \("The tongs that walked"\): Stein the smith has lost/);
   assert.equal((await w.rows('SELECT state FROM story_errands'))[0].state, 'taken');
+
+  // The game says it was done to its end, and which option was chosen: everybody with a part remembers theirs, once.
+  assert.equal((await w.post('/story/errand/ended', { ...me, errandId: r.body.errandId, option: 4 })).status, 400);
+  assert.equal((await w.post('/story/errand/ended', { sessionId: 's_4242', playerId: '777', errandId: r.body.errandId })).status, 403);
+  const ended = await w.post('/story/errand/ended', { ...me, errandId: r.body.errandId, option: 1, gameDay: 5 });
+  assert.deepEqual(ended.body, { recorded: true, remembered: 2 });
+  assert.deepEqual((await w.post('/story/errand/ended', { ...me, errandId: r.body.errandId, option: 2 })).body, { recorded: false });
+  const after = await w.rows("SELECT npc_id, event_type, about, note, importance, game_day, source FROM memories WHERE event_type IN ('errand_done', 'errand_part') ORDER BY npc_id");
+  assert.deepEqual(after, [
+    { npc_id: 'villager_Aud', event_type: 'errand_part', about: me.playerId, importance: 5, game_day: 5, source: 'chat',
+      note: 'The newcomer came to me on an errand for Stein ("The tongs that walked"). I told them: "I saw the boy Bjorn with them. He meant no harm."' },
+    { npc_id: 'villager_Stein', event_type: 'errand_done', about: me.playerId, importance: 7, game_day: 5, source: 'chat',
+      note: 'The newcomer did what I asked of them ("The tongs that walked"). At the end they chose: "Tell him it was Bjorn". I said: "The boy. I should have known."' },
+  ]);
+  assert.deepEqual(await w.rows('SELECT state, option FROM story_errand_ends'), [{ state: 'ended', option: 1 }]);
 });
 
 test('an errand the game turned down is marked with the reason, and nobody remembers asking', async () => {

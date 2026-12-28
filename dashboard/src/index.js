@@ -289,6 +289,13 @@ const KEEPER_WORDS = { skald: 'skald', chronicler: 'krønikeskrivar', seer: 'sp�
 // What a villager did because of a talk (the backend's errands.js keeps the keys).
 // Errands a villager made up for the story screen (the backend's story-errands.js).
 const STORY_STEP_WORDS = { go: 'gå til ein stad', talk: 'snakke med nokon', watch: 'halde vakt', look: 'leite', deed: 'ei gjerning', choice: 'eit val' };
+// (what the player chose at the end of an errand, in the AI's own words for that option)
+const errandChoiceNn = (e) => {
+  let options = [];
+  try { options = JSON.parse(e.end_parts || '{}').options || []; } catch { options = []; }
+  const text = e.end_option ? options[e.end_option - 1] : '';
+  return text ? html` <span class="dim">spelaren valde: «${text}»</span>` : '';
+};
 const storyShapeNn = (shape) => String(shape || '').split(',').filter(Boolean).map((k) => STORY_STEP_WORDS[k] || k).join(', så ');
 const modelNn = (model) => (String(model).includes('haiku') ? 'den vesle (Haiku)' : String(model).includes('opus') ? 'den store (Opus)' : String(model));
 const ERRAND_STATE_WORDS = { open: 'held på', done: 'gjort', broken: 'vart ikkje noko av', stood_up: 'venta forgjeves', dropped: 'avløyst av noko nytt' };
@@ -380,7 +387,7 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare('SELECT npc_id, asker, steps, state, game_day FROM errands WHERE session_id = ? ORDER BY id DESC LIMIT 40').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT prayer_id, thought FROM prayer_echoes WHERE session_id = ?').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT npc_id, about, level FROM regards WHERE session_id = ?').bind(sessionId).all().catch(none),
-    env.DB.prepare('SELECT npc_id, game_day, title, blurb, shape, model, state, why, micro_usd FROM story_errands WHERE session_id = ? ORDER BY id DESC LIMIT 40').bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT e.npc_id, e.game_day, e.title, e.blurb, e.shape, e.model, e.state, e.why, e.micro_usd, x.state AS end_state, x.option AS end_option, x.parts AS end_parts FROM story_errands e LEFT JOIN story_errand_ends x ON x.errand_id = e.id WHERE e.session_id = ? ORDER BY e.id DESC LIMIT 40').bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
 
@@ -545,7 +552,7 @@ async function sessionPage(env, sessionId) {
         <td>${storyShapeNn(e.shape)}</td>
         <td>${modelNn(e.model)}</td>
         <td>${dollars(e.micro_usd, 4)}</td>
-        <td>${e.state === 'taken' ? html`<span class="tag">teke inn i spelet</span>` : e.state === 'turned_down' ? html`avvist av spelet <span class="dim">(${e.why})</span>` : html`<span class="tag game">skrive, ventar på spelet</span>`}</td>
+        <td>${e.end_state === 'ended' ? html`<span class="tag">fullført</span>${errandChoiceNn(e)}` : e.state === 'taken' ? html`<span class="tag">teke inn i spelet</span>` : e.state === 'turned_down' ? html`avvist av spelet <span class="dim">(${e.why})</span>` : html`<span class="tag game">skrive, ventar på spelet</span>`}</td>
       </tr>`)}
     </table>
     <p class="dim">Ein bygdebuar finn på eit lite ærend til spelaren, av det dei hugsar og det som skjer i bygda. Spelet tek det berre inn når kvar stad og kvart namn finst.</p>` : ''}
