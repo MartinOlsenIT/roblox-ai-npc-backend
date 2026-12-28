@@ -182,7 +182,7 @@ export function storyErrandTool() {
     strict: true,
     input_schema: object({
       title: text(`The name of the errand, under ${F.title} characters.`),
-      blurb: text(`What is asked and why, told by the telling voice, under ${F.blurb} characters: you by your name, the newcomer as "you". Never "I" or "my".`),
+      blurb: text(`What is asked and why, told by the telling voice, in two or three short sentences, under ${F.blurb - 60} characters in all: you by your name, the newcomer as "you". Never "I" or "my".`),
       told: text(`One sentence for the saga when it is done, beginning "You ", under ${F.told} characters. True whichever way it ended: what they did for you, not how it came out. You by your name, never "I" or "my".`),
       steps: {
         type: 'array',
@@ -219,13 +219,14 @@ export function storyErrandTool() {
 // The words for the AI. lines: what this villager remembers and feels, already worded by the caller.
 // Said to the AI at the second asking, for the faults a word can mend.
 const AGAIN = {
-  talk_unanswered: 'a talk step had no line spoken by the one they talk with.',
+  talk_unanswered: 'a talk step had lines, but none whose who is the very name of the one they talk with (who: "Frode", not "" and not "Frode the farmer").',
+  talk_no_lines: 'a talk step had no lines at all in say. The one they talk with must answer there, in a line with who = that name.',
   step_shows_nothing: 'a go, look or watch step had no line of what was seen or found.',
   bad_person: 'somebody in it is not on the list of people.',
   bad_place: 'a place in it is not on the list of places.',
   choice_not_last: 'the choice was not the last step.',
   too_few_options: 'the choice had fewer than two usable options.',
-  blurb_long: `the blurb was longer than ${ERRAND_FORM.blurb} characters and had to be cut: at most three short sentences, the asking among them.`,
+  blurb_long: `the blurb was too long and had to be cut: two or three short sentences, under ${ERRAND_FORM.blurb - 60} characters in all, the asking among them.`,
   line_long: `a line was longer than ${ERRAND_FORM.line} characters and had to be cut: one or two short sentences a line.`,
   seasons: 'it spoke of a season or a feast of the year (summer, winter, snow, Yule), and the game has none.',
 };
@@ -267,6 +268,7 @@ export function buildErrandContent({ menu, gameDay, name, lines = [], kin = {}, 
     'Your own voice comes back only in a last step or an option where the newcomer stands before you again. Every option has at least one line, and its own end.',
     'EVERY step but the choice has at least one line. A talk step has at least one line whose who is the very one they talk with: that is their answer,',
     'and without it nothing was said. A go, a look and a watch each have a line of what was seen or found there. A later step may only build on what a line showed.',
+    'A talk step, as an example of the shape: kind "talk", who "Aud", say [{ who "Aud", text "I saw him by the well before light." }]. The name alone, as the list has it.',
     'Do not open with a talk with yourself: they have just spoken with you. Nothing may be known in an option that no step showed (if they are to name a thief, a step must have shown who it was).',
     'A choice has a place only when the choosing truly happens there; home_door is the newcomer\'s own door, not yours.',
     'The question of a choice (prompt) asks what the newcomer does now, and every option is an answer to that very question.',
@@ -313,14 +315,14 @@ function words(value, max) {
 }
 
 // Whole sentences of a fitting length: like words(), but what is too long is cut after its last whole sentence where there is
-// one in the latter half, so that nothing shown to the player stops in the middle of a thought. onCut() is told when it cut.
+// one past the first third, so that nothing shown to the player stops in the middle of a thought. onCut() is told when it cut.
 function sentences(value, max, onCut = () => {}) {
   const full = cleanText(value, max * 6).replace(/\*[^*]*\*/g, ' ').replace(/\s+/g, ' ').trim();
   const s = words(value, max);
   if (full.length <= max || !s) return s;
   onCut();
   const end = Math.max(s.lastIndexOf('. '), s.lastIndexOf('! '), s.lastIndexOf('? '));
-  return end > max / 2 ? s.slice(0, end + 1) : s;
+  return end > max / 3 ? s.slice(0, end + 1) : s;
 }
 
 // The game has no seasons and no feasts of the year; an errand that speaks of them is asked for once more.
@@ -337,6 +339,14 @@ export function sanitizeStoryErrand(input, menu) {
   const names = new Set([menu.from.name, ...menu.people.map((p) => p.name)]);
   const standings = new Set(menu.standings.map((s) => s.id));
   const str = (v) => (typeof v === 'string' ? v.trim() : '');
+  // A name as the list has it. "Frode the farmer" and "frode" are Frode when nobody else on the list begins so.
+  const person = (v) => {
+    const given = str(v);
+    if (names.has(given) || !given) return given;
+    const low = given.toLowerCase();
+    const fits = [...names].filter((n) => low === n.toLowerCase() || (low.startsWith(n.toLowerCase()) && /[^\p{L}]/u.test(low[n.length])));
+    return fits.length === 1 ? fits[0] : given;
+  };
 
   // mute: somebody whose words are left out here (the asker, after a step that was not done before them: those words are the
   // asking over again, and the asking is in the blurb)
@@ -345,7 +355,7 @@ export function sanitizeStoryErrand(input, menu) {
     const out = [];
     for (const l of (Array.isArray(v) ? v : []).slice(0, F.lines)) {
       if (!isPlainObject(l)) continue;
-      const who = str(l.who);
+      const who = person(l.who);
       const text = sentences(l.text, F.line, () => flaws.add('line_long'));
       // (words from somebody who is not on the list are left out; the errand stands without them)
       if (text && (who === '' || names.has(who)) && who !== mute) out.push({ who, text });
@@ -371,7 +381,7 @@ export function sanitizeStoryErrand(input, menu) {
   if (!title || !blurb || !told) return no('no_words');
   if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > F.steps) return no('bad_step_count');
   // The newcomer has just talked with the one who asks: an errand that opens with "talk with me" only says the asking twice.
-  const asked = input.steps.length > 1 && isPlainObject(input.steps[0]) && input.steps[0].kind === 'talk' && str(input.steps[0].who) === menu.from.name
+  const asked = input.steps.length > 1 && isPlainObject(input.steps[0]) && input.steps[0].kind === 'talk' && person(input.steps[0].who) === menu.from.name
     ? input.steps.slice(1) : input.steps;
 
   const steps = [];
@@ -383,12 +393,12 @@ export function sanitizeStoryErrand(input, menu) {
     const hint = words(s.hint, F.hint);
     if (hint) step.hint = hint;
     const last = i === asked.length - 1;
-    const beforeThem = last || (s.kind === 'talk' && str(s.who) === menu.from.name);
+    const beforeThem = last || (s.kind === 'talk' && person(s.who) === menu.from.name);
     const say = lines(s.say, beforeThem ? null : menu.from.name);
     if (say) step.say = say;
     // What came of a step is the story: a talk where the one talked with says nothing, or a search that shows nothing, leaves
     // the next step leaning on something the newcomer never saw. (Looked at after the step's own ids, below.)
-    const empty = s.kind === 'talk' ? (!(say || []).some((l) => l.who === str(s.who)) && 'talk_unanswered')
+    const empty = s.kind === 'talk' ? (!(say || []).some((l) => l.who === person(s.who)) && (Array.isArray(s.say) && s.say.length ? 'talk_unanswered' : 'talk_no_lines'))
       : (s.kind === 'go' || s.kind === 'look' || s.kind === 'watch') ? (!say && 'step_shows_nothing') : false;
     const place = str(s.place);
 
@@ -398,9 +408,9 @@ export function sanitizeStoryErrand(input, menu) {
       step.place = place;
       if (s.when === 'day' || s.when === 'night') step.when = s.when;
     } else if (s.kind === 'talk') {
-      if (!names.has(str(s.who))) return no('bad_person');
+      if (!names.has(person(s.who))) return no('bad_person');
       if (empty) return no(empty);
-      step.who = str(s.who);
+      step.who = person(s.who);
     } else if (s.kind === 'watch') {
       if (!places.has(place)) return no('bad_place');
       if (s.until !== 'day' && s.until !== 'night') return no('bad_until');

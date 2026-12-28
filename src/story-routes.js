@@ -71,7 +71,8 @@ export async function handleStoryErrand(env, body, path) {
   let model = wanted;
   let spare = null;
   const turnedDown = [];
-  for (const m of [wanted, usual]) {
+  // (three askings at the most: the wanted model once, then the usual one, which is quick and costs next to nothing)
+  for (const m of [wanted, usual, usual]) {
     const input = await askCharacter(env, {
       npc, messages: [{ role: 'user', content: wordsFor(turnedDown.at(-1) || '') }], tool: 'story_errand', only: storyErrandTool(), purpose: 'errand',
       room: ERRAND.room, model: m === usual ? null : m, spent,

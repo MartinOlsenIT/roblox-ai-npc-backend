@@ -133,6 +133,13 @@ test('the form: only what is on the menu comes back, in the shape the game runs'
   const mute = structuredClone(GOOD);
   mute.steps[1].say = [line('', 'Aud looked at you a long while.')];
   assert.deepEqual(sanitizeStoryErrand(mute, menu), { ok: false, why: 'talk_unanswered' });
+  mute.steps[1].say = [];
+  assert.deepEqual(sanitizeStoryErrand(mute, menu), { ok: false, why: 'talk_no_lines' });
+  // A name with a byname or in small letters is the one on the list, when only one fits.
+  const byname = structuredClone(GOOD);
+  byname.steps[1].who = 'Aud the weaver';
+  byname.steps[1].say = [line('aud', 'I saw the boy Bjorn with them.')];
+  assert.deepEqual(sanitizeStoryErrand(byname, menu).errand.steps[1], { kind: 'talk', goal: 'Ask Aud what she saw', who: 'Aud', say: [{ who: 'Aud', text: 'I saw the boy Bjorn with them.' }] });
   const blind = structuredClone(GOOD);
   blind.steps[0].say = [];
   assert.deepEqual(sanitizeStoryErrand(blind, menu), { ok: false, why: 'step_shows_nothing' });
@@ -239,7 +246,7 @@ test('an answer that cannot be used is asked for once more, and then given up', 
   const better = await w.post('/story/errand', ask());
   assert.equal(calls.length, 2);
   assert.equal(better.body.errand.title, 'The tongs that walked');
-  assert.match(calls[1].messages[0].content, /Your answer before this one could not be used: the blurb was longer than 260 characters/);
+  assert.match(calls[1].messages[0].content, /Your answer before this one could not be used: the blurb was too long and had to be cut/);
   answers = [yule];
   calls.length = 0;
   const same = await w.post('/story/errand', ask());
@@ -250,7 +257,7 @@ test('an answer that cannot be used is asked for once more, and then given up', 
   answers = [broken];
   const none = await w.post('/story/errand', ask());
   assert.equal(none.status, 502);
-  assert.deepEqual(none.body, { error: 'ai_unavailable', why: ['bad_place', 'bad_place'] });
+  assert.deepEqual(none.body, { error: 'ai_unavailable', why: ['bad_place', 'bad_place', 'bad_place'] });
   assert.equal((await w.rows('SELECT id FROM story_errands')).length, 3);
 });
 
