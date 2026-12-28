@@ -129,9 +129,17 @@ test('the form: only what is on the menu comes back, in the shape the game runs'
     { kind: 'talk', goal: 'Tell Stein', who: 'Stein', say: [{ who: 'Stein', text: 'Empty. So.' }] },
   ]);
 
-  const plain = sanitizeStoryErrand({ ...GOOD, steps: [{ ...blank, kind: 'watch', goal: 'Keep watch at the barrow', place: 'site:Barrow', until: 'day' }], ends: { adds: [{ standing: 'church', by: -1 }], news: 'good_turn' },
+  // A talk where the one talked with says nothing, and a search that shows nothing, are turned down: the next step would lean on air.
+  const mute = structuredClone(GOOD);
+  mute.steps[1].say = [line('', 'Aud looked at you a long while.')];
+  assert.deepEqual(sanitizeStoryErrand(mute, menu), { ok: false, why: 'talk_unanswered' });
+  const blind = structuredClone(GOOD);
+  blind.steps[0].say = [];
+  assert.deepEqual(sanitizeStoryErrand(blind, menu), { ok: false, why: 'step_shows_nothing' });
+
+  const plain = sanitizeStoryErrand({ ...GOOD, steps: [{ ...blank, kind: 'watch', goal: 'Keep watch at the barrow', place: 'site:Barrow', until: 'day', say: [line('', 'Nothing stirred.')] }], ends: { adds: [{ standing: 'church', by: -1 }], news: 'good_turn' },
     blurb: `${'A long tale of a watch by the barrow. '.repeat(12)}` }, menu);
-  assert.deepEqual(plain.errand.steps, [{ kind: 'watch', goal: 'Keep watch at the barrow', place: 'site:Barrow', until: 'day' }]);
+  assert.deepEqual(plain.errand.steps, [{ kind: 'watch', goal: 'Keep watch at the barrow', place: 'site:Barrow', until: 'day', say: [{ who: '', text: 'Nothing stirred.' }] }]);
   assert.deepEqual(plain.errand.ends, { adds: { church: -1 }, news: 'good_turn' });
   assert.ok(plain.errand.blurb.length <= ERRAND_FORM.blurb && plain.errand.blurb.length > 200 && /\w$/.test(plain.errand.blurb.replace(/\.$/, '')));
 });

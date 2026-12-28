@@ -159,7 +159,7 @@ export function storyErrandTool() {
   const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
   const say = {
     type: 'array',
-    description: `What is shown AFTER this is done: no lines, or up to ${F.lines}. They carry the story: what was found, seen or answered. Never the asking.`,
+    description: `What is shown AFTER this is done: one to ${F.lines} lines (a choice step itself has none, its options have them). They carry the story: what was found, seen or answered. After a talk, at least one line with who = the one they talked with. Never the asking.`,
     items: object({
       who: text('Who speaks: a name from the list of people, your own name only where the newcomer stands before you again, or "" for the telling voice, which says what happened as a saga would.'),
       text: text(`The line, under ${F.line} characters. Plain words, no stage directions.`),
@@ -217,7 +217,18 @@ export function storyErrandTool() {
 }
 
 // The words for the AI. lines: what this villager remembers and feels, already worded by the caller.
-export function buildErrandContent({ menu, gameDay, name, lines = [], kin = {} }) {
+// Said to the AI at the second asking, for the faults a word can mend.
+const AGAIN = {
+  talk_unanswered: 'a talk step had no line spoken by the one they talk with.',
+  step_shows_nothing: 'a go, look or watch step had no line of what was seen or found.',
+  bad_person: 'somebody in it is not on the list of people.',
+  bad_place: 'a place in it is not on the list of places.',
+  choice_not_last: 'the choice was not the last step.',
+  too_few_options: 'the choice had fewer than two usable options.',
+};
+
+// again: why the answer before this one could not be used (a fixed key), when this is the second asking.
+export function buildErrandContent({ menu, gameDay, name, lines = [], kin = {}, again = '' }) {
   const F = ERRAND_FORM;
   const q = (s) => noTags(s);
   const out = [
@@ -251,6 +262,8 @@ export function buildErrandContent({ menu, gameDay, name, lines = [], kin = {} }
     `("${q(name)} has ... and asks you to ..."). What you ask belongs there. The lines of a step are shown only AFTER that step is done, so they are what came of it:`,
     'after a talk, what the one they talked with answered, in that one\'s own manner; after a search, what was found; never you sending them off.',
     'Your own voice comes back only in a last step or an option where the newcomer stands before you again. Every option has at least one line, and its own end.',
+    'EVERY step but the choice has at least one line. A talk step has at least one line whose who is the very one they talk with: that is their answer,',
+    'and without it nothing was said. A go, a look and a watch each have a line of what was seen or found there. A later step may only build on what a line showed.',
     'Do not open with a talk with yourself: they have just spoken with you. Nothing may be known in an option that no step showed (if they are to name a thief, a step must have shown who it was).',
     'A choice has a place only when the choosing truly happens there; home_door is the newcomer\'s own door, not yours.',
     'The question of a choice (prompt) asks what the newcomer does now, and every option is an answer to that very question.',
@@ -259,7 +272,8 @@ export function buildErrandContent({ menu, gameDay, name, lines = [], kin = {} }
     'The options are things the newcomer does. The sentence for the saga (told) must be true whichever option is chosen, so it tells what they did for you and not how it ended.',
     'Keep every name, thing and number the same from the blurb to the last line: whose it is, where it was, who was seen, how many there were.',
     '',
-    `One to ${F.steps} steps. Use only ids and names from the lists below, spelled as they stand. Nobody and nowhere else exists for this errand.`,
+    `One to ${F.steps} steps. Use only ids and names from the lists below, spelled as they stand. Nobody and nowhere else exists for this errand:`,
+    'no sons, boys, wives, servants or guests who are not on the list, and no weddings or feasts.',
     'Fields a step does not use are "" (or any, none, 1, no entries). Plain words only: no stage directions, no line breaks.',
     '',
     'PLACES (id: what it is)',
@@ -279,6 +293,7 @@ export function buildErrandContent({ menu, gameDay, name, lines = [], kin = {} }
   );
   if (menu.behind.length) out.push('', "What lies behind the newcomer in their own story so far (the game's sentences; tie the errand to it only where it comes naturally):", ...menu.behind.map((s) => `- ${q(s)}`));
   if (menu.before.length) out.push('', 'Errands already given to them, by their names. These are names and nothing more. Ask for something else:', ...menu.before.map((s) => `- "${q(s).replace(/"/g, "'")}"`));
+  if (AGAIN[again]) out.push('', `Your answer before this one could not be used: ${AGAIN[again]} Write the errand anew and mind that.`);
   out.push('', 'Answer only by using the tool story_errand, once.');
   return out.join('\n');
 }
@@ -352,18 +367,25 @@ export function sanitizeStoryErrand(input, menu) {
     const beforeThem = last || (s.kind === 'talk' && str(s.who) === menu.from.name);
     const say = lines(s.say, beforeThem ? null : menu.from.name);
     if (say) step.say = say;
+    // What came of a step is the story: a talk where the one talked with says nothing, or a search that shows nothing, leaves
+    // the next step leaning on something the newcomer never saw. (Looked at after the step's own ids, below.)
+    const empty = s.kind === 'talk' ? (!(say || []).some((l) => l.who === str(s.who)) && 'talk_unanswered')
+      : (s.kind === 'go' || s.kind === 'look' || s.kind === 'watch') ? (!say && 'step_shows_nothing') : false;
     const place = str(s.place);
 
     if (s.kind === 'go') {
       if (!places.has(place)) return no('bad_place');
+      if (empty) return no(empty);
       step.place = place;
       if (s.when === 'day' || s.when === 'night') step.when = s.when;
     } else if (s.kind === 'talk') {
       if (!names.has(str(s.who))) return no('bad_person');
+      if (empty) return no(empty);
       step.who = str(s.who);
     } else if (s.kind === 'watch') {
       if (!places.has(place)) return no('bad_place');
       if (s.until !== 'day' && s.until !== 'night') return no('bad_until');
+      if (empty) return no(empty);
       step.place = place;
       step.until = s.until;
       const press = words(s.press, F.press);
@@ -372,6 +394,7 @@ export function sanitizeStoryErrand(input, menu) {
       if (!places.has(place)) return no('bad_place');
       const press = words(s.press, F.press);
       if (!press) return no('no_press');
+      if (empty) return no(empty);
       step.place = place;
       step.press = press;
     } else if (s.kind === 'deed') {

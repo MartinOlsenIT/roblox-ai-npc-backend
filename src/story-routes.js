@@ -61,7 +61,7 @@ export async function handleStoryErrand(env, body, path) {
     if (typeof family === 'string' && family.trim()) kin[r.name] = cutAtWord(family.trim(), ERRAND.kin);
   }
 
-  const content = buildErrandContent({ menu, gameDay, name: npc.name, lines, kin });
+  const wordsFor = (again) => buildErrandContent({ menu, gameDay, name: npc.name, lines, kin, again });
   const usual = usualModel(env);
   const wanted = env.ERRAND_MODEL || usual;
   // Asked once more when what came back cannot be used; the second time always of the usual model, which is quick and cheap.
@@ -72,7 +72,7 @@ export async function handleStoryErrand(env, body, path) {
   for (const m of [wanted, usual]) {
     model = m;
     const input = await askCharacter(env, {
-      npc, messages: [{ role: 'user', content }], tool: 'story_errand', only: storyErrandTool(), purpose: 'errand',
+      npc, messages: [{ role: 'user', content: wordsFor(turnedDown.at(-1) || '') }], tool: 'story_errand', only: storyErrandTool(), purpose: 'errand',
       room: ERRAND.room, model: m === usual ? null : m, spent,
     });
     const result = input ? sanitizeStoryErrand(input, menu) : { ok: false, why: 'no_answer' };
