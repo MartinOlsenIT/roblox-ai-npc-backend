@@ -89,7 +89,9 @@ beforeEach(async () => {
   answers = [GOOD];
   for (const w of Object.values(worlds)) {
     for (const t of ['sessions', 'npcs', 'memories', 'rate_limits', 'security_log', 'minds', 'spend', 'regards', 'story_errands']) await w.db.prepare(`DELETE FROM ${t}`).run();
-    for (const name of ['Stein', 'Aud', 'Bjorn']) await w.post('/npc/register', { ...me, npcId: `villager_${name}`, name, kind: 'mortal', core: { job: 'smith' } });
+    for (const name of ['Stein', 'Aud', 'Bjorn']) {
+      await w.post('/npc/register', { ...me, npcId: `villager_${name}`, name, kind: 'mortal', core: { job: 'smith', ...(name === 'Stein' ? {} : { family: name === 'Aud' ? 'Bjorn is your husband.' : 'Aud is your <wife>.' }) } });
+    }
   }
 });
 
@@ -164,7 +166,10 @@ test('a villager is asked for an errand: one own tool, the menu in the words, th
   assert.equal(call.model, 'claude-haiku-5-5');
   const words = call.messages[0].content;
   assert.match(words, /You, Stein, have something you want done/);
-  assert.match(words, /- Aud, weaver/);
+  // (each of the others comes with what the game told them of their own kin, so that a man and his wife are not made strangers)
+  assert.match(words, /- Aud, weaver\. Their kin: "Bjorn is your husband\."/);
+  assert.match(words, /- Bjorn, farmhand\. Their kin: "Aud is your wife\."/);
+  assert.match(words, /no seasons and no feasts of the year/);
   assert.match(words, /The newcomer helped me\. They carried charcoal for me\./);
   assert.match(words, /"A debt at the brewhouse"/);
   assert.equal(JSON.stringify(call).includes('4242'), false);

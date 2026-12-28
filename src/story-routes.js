@@ -8,6 +8,7 @@
 
 import { json, badRequest, logSecurity, loadNpc, toMemory, takeAllowance, askCharacter, monthIsSpent, usualModel } from './common.js';
 import { pickMemories, memoryLine, namer, noTags } from './lib.js';
+import { cutAtWord } from './minds.js';
 import { regardLine } from './errands.js';
 import { ERRAND, validateErrandAsk, validateErrandJudged, storyErrandTool, buildErrandContent, sanitizeStoryErrand } from './story-errands.js';
 
@@ -37,7 +38,7 @@ export async function handleStoryErrand(env, body, path) {
     ).bind(sessionId, npcId).all(),
     env.DB.prepare('SELECT mood, thought FROM minds WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).first(),
     env.DB.prepare('SELECT level FROM regards WHERE session_id = ? AND npc_id = ? AND about = ?').bind(sessionId, npcId, playerId).first().catch(() => null),
-    env.DB.prepare('SELECT npc_id, name FROM npcs WHERE session_id = ?').bind(sessionId).all(),
+    env.DB.prepare('SELECT npc_id, name, core FROM npcs WHERE session_id = ?').bind(sessionId).all(),
   ]);
   const nameOf = namer({ playerId, names: Object.fromEntries(nameRows.results.map((r) => [r.npc_id, r.name])) });
   const memories = pickMemories(memoryRows.results.map(toMemory), { aboutId: playerId, today: gameDay, limit: ERRAND.memories });
@@ -46,7 +47,18 @@ export async function handleStoryErrand(env, body, path) {
   if (regard) lines.push(regardLine(regard.level));
   if (memories.length) lines.push('What you remember:', ...memories.map((m) => memoryLine(m, nameOf)));
 
-  const content = buildErrandContent({ menu, gameDay, name: npc.name, lines });
+  // What the game has told each of the people on the menu of their own kin (its own fixed words, from their registered core),
+  // so that the errand does not make strangers of a man and his wife.
+  const onMenu = new Set(menu.people.map((p) => p.name));
+  const kin = {};
+  for (const r of nameRows.results) {
+    if (!onMenu.has(r.name) || r.npc_id === npcId) continue;
+    let family = '';
+    try { family = JSON.parse(r.core || '{}').family; } catch { family = ''; }
+    if (typeof family === 'string' && family.trim()) kin[r.name] = cutAtWord(family.trim(), ERRAND.kin);
+  }
+
+  const content = buildErrandContent({ menu, gameDay, name: npc.name, lines, kin });
   const usual = usualModel(env);
   const wanted = env.ERRAND_MODEL || usual;
   // Asked once more when what came back cannot be used; the second time always of the usual model, which is quick and cheap.

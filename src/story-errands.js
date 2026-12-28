@@ -14,7 +14,7 @@ export const ERRAND_FORM = {
 };
 // room: tokens for one errand. tries: asked-for errands per player in a real day (the game asks for one a game day, and
 // again only when one was turned down).
-export const ERRAND = { room: 2500, tries: 24, people: 12, places: 60, standings: 20, keys: 10, behind: 8, before: 8, memories: 8 };
+export const ERRAND = { room: 2500, tries: 24, people: 12, places: 60, standings: 20, keys: 10, behind: 8, before: 8, memories: 8, kin: 140 };
 
 export const ERRAND_KINDS = ['go', 'talk', 'watch', 'look', 'deed', 'choice'];
 const MOVES = [-2, -1, 1];
@@ -158,7 +158,7 @@ export function storyErrandTool() {
 }
 
 // The words for the AI. lines: what this villager remembers and feels, already worded by the caller.
-export function buildErrandContent({ menu, gameDay, name, lines = [] }) {
+export function buildErrandContent({ menu, gameDay, name, lines = [], kin = {} }) {
   const F = ERRAND_FORM;
   const q = (s) => noTags(s);
   const out = [
@@ -166,6 +166,9 @@ export function buildErrandContent({ menu, gameDay, name, lines = [] }) {
     `You, ${q(name)}, have something you want done, and the newcomer is the one you will ask. Think of ONE errand you would truly ask of them now:`,
     'out of your trade, your worries, your temper, your faith, what you remember of them and what goes on in the village.',
     'It is a small story of its own with a beginning and an end, and something should be at stake in it for you. Not a list of chores.',
+    'Begin from something of your own: a grudge, a worry, a prayer, one of your kin, something you saw or remember. Lost goods and unpaid debts are the',
+    'commonest errands there are: choose one only when your own memories point there.',
+    'The valley is green and the game has no seasons and no feasts of the year: no snow, frost, autumn, winter, midwinter or Yule.',
     '',
     `It is day ${gameDay}, and it is ${menu.night ? 'night' : 'day'} now. ${menu.mortal ? 'The newcomer is a mortal, as far as anyone knows.' : 'The newcomer is of the blood, a vampire, though you know that only if your memories say so.'}`,
   ];
@@ -191,8 +194,11 @@ export function buildErrandContent({ menu, gameDay, name, lines = [] }) {
     'Your own voice comes back only in a last step or an option where the newcomer stands before you again. Every option has at least one line, and its own end.',
     'Do not open with a talk with yourself: they have just spoken with you. Nothing may be known in an option that no step showed (if they are to name a thief, a step must have shown who it was).',
     'A choice has a place only when the choosing truly happens there; home_door is the newcomer\'s own door, not yours.',
+    'The question of a choice (prompt) asks what the newcomer does now, and every option is an answer to that very question.',
+    'A hint says only what the newcomer already knows by then; do not guess where somebody stands or sits.',
+    'People are bound to each other as the list of people says (mates, kin). Make up no other bonds between them, and treat no two of them as strangers.',
     'The options are things the newcomer does. The sentence for the saga (told) must be true whichever option is chosen, so it tells what they did for you and not how it ended.',
-    'Keep every name and every thing the same from the blurb to the last line: whose it is, where it was, who was seen.',
+    'Keep every name, thing and number the same from the blurb to the last line: whose it is, where it was, who was seen, how many there were.',
     '',
     `One to ${F.steps} steps. Use only ids and names from the lists below, spelled as they stand. Nobody and nowhere else exists for this errand.`,
     'Fields a step does not use are "" (or any, none, 1, no entries). Plain words only: no stage directions, no line breaks.',
@@ -200,8 +206,8 @@ export function buildErrandContent({ menu, gameDay, name, lines = [] }) {
     'PLACES (id: what it is)',
     ...menu.places.map((p) => `- ${p.id}: ${q(p.what) || p.id.replace(/_/g, ' ')}`),
     '',
-    'PEOPLE who live here now (name, trade)',
-    ...(menu.people.length ? menu.people.map((p) => `- ${q(p.name)}${p.trade ? `, ${q(p.trade)}` : ''}`) : ['- nobody but you']),
+    'PEOPLE who live here now (name, trade; then, where the game knows it, what that one has been told of their own kin, in the game\'s words to them)',
+    ...(menu.people.length ? menu.people.map((p) => `- ${q(p.name)}${p.trade ? `, ${q(p.trade)}` : ''}${kin[p.name] ? `. Their kin: "${q(kin[p.name]).replace(/"/g, "'")}"` : ''}`) : ['- nobody but you']),
     '',
     'STANDINGS an end can move (id: what it is, and how the newcomer stands now)',
     ...(menu.standings.length ? menu.standings.map((s) => `- ${s.id}${s.name ? `: ${q(s.name)}` : ''}${s.text ? ` (${q(s.text)})` : ''}`) : ['- none']),
