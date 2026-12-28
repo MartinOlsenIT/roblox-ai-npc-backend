@@ -21,6 +21,7 @@ import {
   answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord, guestIn,
 } from './minds.js';
 import { deedMemory } from './deeds.js';
+import { skyMemory } from './minds.js';
 import { ERRAND, errandLines, errandMemory, readKept, validateErrandReport, errandRegard, movedRegard, regardUpsert } from './errands.js';
 import { standingOf, reputeLines, reputeStatements } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
@@ -284,7 +285,7 @@ export async function handleThink(env, body, path, ctx) {
   // (a thought that failed is asked again): the same words on the same day are one memory.
   const nameOf = namer({ playerId, names });
   for (const sight of scene.sights) {
-    const m = sight.what === 'saw_deed' || sight.what === 'was_done' ? deedMemory(sight, nameOf) : null;
+    const m = sight.what === 'saw_deed' || sight.what === 'was_done' ? deedMemory(sight, nameOf) : skyMemory(sight, nameOf);
     if (!m) continue;
     writes.push(env.DB.prepare(
       `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)

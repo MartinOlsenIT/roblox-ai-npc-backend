@@ -115,26 +115,50 @@ export const HOWS = {
 
 const clean = (s) => String(s).replace(/[<>]/g, '');
 
+// What the game itself calls a power the list above does not hold: its name
+// and its tip, as they stand in the game's own tables (never anything a
+// player typed: the game looks them up by the power's id). One line of plain
+// text each, or ''.
+export const POWER_WORDS = { name: 60, tip: 220 };
+export function ownWords(value, max) {
+  if (typeof value !== 'string') return '';
+  const s = value.replace(/[<>{}\\]/g, '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return s.length <= max ? s : s.slice(0, max).replace(/\s+\S*$/, '');
+}
+
 // What a sight amounts to: { did, kind, weight, means }, or null for one that is
 // not told at all (a key this file does not know, or a power nobody can see).
-// s: { deed, how, power }. "power" is the id of a god's power in the game: it
-// gives the plain deed "power" its own words, and a killing its means.
+// s: { deed, how, power, name, tip, ended }. "power" is the id of a god's power
+// in the game: it gives the plain deed "power" its own words, and a killing its
+// means. A power with no words here is told with the game's own name and tip
+// for it (name, tip), when the game sent them. "ended": the one who did it has
+// made an end of it now.
 export function deedOf(s) {
   if (!s || typeof s.deed !== 'string' || !Object.hasOwn(DEEDS, s.deed)) return null;
   const base = DEEDS[s.deed];
   const p = typeof s.power === 'string' && Object.hasOwn(POWERS, s.power) ? POWERS[s.power] : null;
+  const ended = s.ended === true;
   if (s.deed === 'power') {
     if (typeof s.power === 'string' && UNSEEN.has(s.power)) return null;
-    if (p) return { did: p[2], kind: p[0], weight: p[1], means: '' };
+    if (p) return { did: p[2], kind: p[0], weight: p[1], means: '', ended };
+    const name = ownWords(s.name, POWER_WORDS.name);
+    const tip = ownWords(s.tip, POWER_WORDS.tip);
+    if (name || tip) return { did: base.did, kind: base.kind, weight: base.weight, means: '', ended, name, tip };
   }
   const means = typeof s.how === 'string' && Object.hasOwn(HOWS, s.how) ? HOWS[s.how] : (p && p[3]) || '';
-  return { did: base.did, kind: base.kind, weight: base.weight, means };
+  return { did: base.did, kind: base.kind, weight: base.weight, means, ended };
 }
 
 // One who is not named is "somebody"; a deed done to nobody in particular that
 // still has a place for one reads the same way.
-function told(d, who, whom) {
-  return `${who} ${d.did.replace('{whom}', () => whom || 'somebody')}${d.means ? ` ${d.means}` : ''}`;
+function told(d, who, whom, brief = false) {
+  const did = `${who} ${d.did.replace('{whom}', () => whom || 'somebody')}${d.means ? ` ${d.means}` : ''}`;
+  // What the gods call it, for a power nobody has put into a watcher's words yet.
+  const called = !(d.name || d.tip) ? '' : brief ? (d.name ? ` (the gods call it "${d.name}")` : '')
+    : ` (among the gods it is called ${[d.name && `"${d.name}"`, d.tip && `"${d.tip}"`].filter(Boolean).join(': ')}; those are their words for it, not what your eyes saw)`
+;
+  if (d.ended) return `${who} made an end of something that ${who} began before, with no more than their will. What it was: ${did}${called}. It is over now`;
+  return `${did}${called}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -196,8 +220,8 @@ export function deedMemory(s, nameOf) {
   const who = s.who ? clean(nameOf(s.who)) : 'somebody';
   const mine = s.what === 'was_done';
   const said = mine
-    ? `It was done to me: ${told(d, who, 'me')}`
-    : `I saw it myself: ${told(d, who, s.whom ? clean(nameOf(s.whom)) : '')}${s.dear ? ', and that is one of my own' : ''}`;
+    ? `It was done to me: ${told(d, who, 'me', true)}`
+    : `I saw it myself: ${told(d, who, s.whom ? clean(nameOf(s.whom)) : '', true)}${s.dear ? ', and that is one of my own' : ''}`;
   return {
     about: s.who || s.whom || 'someone',
     eventType: mine ? 'done_to_me' : 'saw_deed',

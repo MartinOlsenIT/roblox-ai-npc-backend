@@ -14,7 +14,7 @@ import {
   isGuest, isGod, presenceOf, madeLines,
 } from './lib.js';
 import { GODS } from './world.js';
-import { deedOf, deedLine, deedShakes } from './deeds.js';
+import { deedOf, deedLine, deedShakes, ownWords, POWER_WORDS } from './deeds.js';
 
 // ---------------------------------------------------------------------------
 // Fixed lists. The AI and the game can only pick from these.
@@ -62,8 +62,40 @@ export const SIGHTS = {
   // What somebody did, in full: who, what, to whom, by what means (deeds.js writes the words).
   saw_deed: '',
   was_done: '',
+  // The weather turned: from what, to what, whether faster than weather turns by itself, and (who) the one
+  // this villager saw do it. The game sees the turn itself: no power has to be known for it.
+  sky_turned: '',
+  // What the weather has done to the ground (how: one of LAND; gone: it is over).
+  land_turned: '',
+};
+const LAND = {
+  flood: ['Water has risen over the low meadows by the river: the valley floods. Byres, boats and stores near the water are in danger.', 'The flood water has drawn back from the meadows, and left mud behind.'],
+  puddles: ['The rain stands in pools on the paths and in the yards, and everything is mud.', 'The pools on the paths have dried up.'],
+  deep_snow: ['The snow lies deep now, to the knee and more. Paths have to be dug, and the beasts must be seen to.', 'The deep snow has gone from the ground.'],
 };
 const isDeed = (s) => s.what === 'saw_deed' || s.what === 'was_done';
+
+const SKY_WORDS = { clear: 'a clear sky', cloudy: 'heavy cloud', fog: 'fog', rain: 'rain', snow: 'snow', storm: 'storm' };
+export function skyLine(s, nameOf) {
+  const turn = `from ${SKY_WORDS[s.from]} to ${SKY_WORDS[s.to]}`;
+  if (!s.sudden) return `The weather has turned, ${turn}.`;
+  const how = `The weather turned all at once, ${turn}, far faster than weather turns by itself`;
+  return s.who
+    ? `${how}. You saw who did it: ${nameOf(s.who)}. The sky obeyed them before your eyes.`
+    : `${how}. Nothing you know of does that. You did not see who or what made it so.`;
+}
+// A turn of the weather at somebody's will is a thing one may pray over, and it stays with those who saw who did it.
+const skyShakes = (s) => (s.what === 'sky_turned' && s.sudden === true && Boolean(s.who)) || (s.what === 'land_turned' && s.how === 'flood' && !s.gone);
+export function skyMemory(s, nameOf) {
+  if (s.what !== 'sky_turned' || !skyShakes(s)) return null;
+  return {
+    about: s.who,
+    eventType: 'saw_deed',
+    mood: s.to === 'storm' || s.to === 'snow' ? 'afraid' : 'curious',
+    importance: 8,
+    note: `I saw it myself: ${nameOf(s.who)} willed it, and the weather turned all at once from ${SKY_WORDS[s.from]} to ${SKY_WORDS[s.to]}.`,
+  };
+}
 
 // Sights big enough that somebody may pray again though they prayed today.
 const SHAKING = new Set([
@@ -149,6 +181,17 @@ export function validateThinkRequest(body) {
   for (const s of sights) {
     if (!isPlainObject(s) || !Object.hasOwn(SIGHTS, s.what)) return fail('bad sight');
     if (s.who !== undefined && !validateId(s.who)) return fail('bad sight');
+    if (s.what === 'sky_turned') {
+      // A weather this backend has no word for is left out, not refused.
+      if (WEATHERS.includes(s.from) && WEATHERS.includes(s.to) && s.from !== s.to) {
+        seen.push({ what: s.what, who: s.who || null, from: s.from, to: s.to, sudden: s.sudden === true });
+      }
+      continue;
+    }
+    if (s.what === 'land_turned') {
+      if (Object.hasOwn(LAND, s.how)) seen.push({ what: s.what, who: null, how: s.how, gone: s.gone === true });
+      continue;
+    }
     if (!isDeed(s)) {
       seen.push({ what: s.what, who: s.who || null });
       continue;
@@ -159,7 +202,10 @@ export function validateThinkRequest(body) {
     if (s.dear !== undefined && typeof s.dear !== 'boolean') return fail('bad sight');
     // A deed or a power this backend has no words for is left out, not refused:
     // a newer game must not make the villagers fall silent.
-    const sight = { what: s.what, who: s.who || null, deed: s.deed, whom: s.what === 'was_done' ? null : s.whom || null, how: s.how || null, power: s.power || null, dear: s.what === 'saw_deed' && s.dear === true };
+    // "name", "tip": the game's own words for a power (looked up by its id, never typed by anybody); used only for a
+    // power this backend has no words for. "ended": the one who did it made an end of it.
+    const sight = { what: s.what, who: s.who || null, deed: s.deed, whom: s.what === 'was_done' ? null : s.whom || null, how: s.how || null, power: s.power || null, dear: s.what === 'saw_deed' && s.dear === true,
+      name: ownWords(s.name, POWER_WORDS.name), tip: ownWords(s.tip, POWER_WORDS.tip), ended: s.ended === true };
     if (deedOf(sight)) seen.push(sight);
   }
   if (scene.eyes !== undefined && typeof scene.eyes !== 'boolean') return fail('bad eyes');
@@ -231,7 +277,7 @@ export function faithWord(level) {
 // shook them. The choice to do it is always the villager's own.
 export function mayPray({ lastPrayerDay, gameDay, sights, shaken = false }) {
   if (lastPrayerDay === null || lastPrayerDay === undefined || lastPrayerDay !== gameDay) return true;
-  return shaken || sights.some((s) => SHAKING.has(s.what) || (isDeed(s) && deedShakes(s)));
+  return shaken || sights.some((s) => SHAKING.has(s.what) || (isDeed(s) && deedShakes(s)) || skyShakes(s));
 }
 
 // people: [{ id, name, job, temper }] for villagers close by. names: every villager
@@ -258,7 +304,7 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
   const visitor = guestIn(scene) || playerId;
   const god = isGod(visitor) ? nameOf(visitor) : null;
   const them = visitor === playerId ? 'the newcomer' : (god || nameOf(visitor));
-  const seenLine = (s) => (isDeed(s) ? deedLine(s, nameOf) : SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone')));
+  const seenLine = (s) => (isDeed(s) ? deedLine(s, nameOf) : s.what === 'sky_turned' ? skyLine(s, nameOf) : s.what === 'land_turned' ? LAND[s.how][s.gone ? 1 : 0] : SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone')));
   const lines = [
     `It is day ${scene.gameDay}, ${timeOfDay(scene.hour)}. The weather: ${scene.weather}.`,
     ...madeLines(made, scene.gameDay),
@@ -294,6 +340,12 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
     'What you have already told somebody is old news to them.',
     // Without this, everybody who sees the newcomer walks over to them, every time.
     // Something was done right in front of them: nobody goes on as before.
+    // The sky itself did what no sky does: that is not weather to them, it is a sign, and they answer to it.
+    ...(scene.sights.some((s) => s.what === 'sky_turned' && s.sudden) && !scene.sights.some(isDeed) ? [
+      'The weather turning like that comes first now. Nobody goes on as before under a sky that changes in a breath: by your own temper and ' +
+      'faith you stare up, call out to those near you, kneel, give thanks, take fright, or ask yourself which god is near and what it means. ' +
+      'Your thought, your steps and your words are about it.',
+    ] : []),
     ...(scene.sights.some(isDeed) ? [
       'What you just saw comes first now. You do not go on with what you were doing as if nothing had happened: by your own ' +
       'temper, faith and courage you cry out, stare, kneel, run, go home and bar the door, go to help the one it was done to, ' +

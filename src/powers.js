@@ -2,15 +2,21 @@
 // The key is the power's id in the game. [kind, weight, what was seen, by what
 // means (when somebody dies of it)]. "{whom}" is the one it was done to.
 //
-// A power that is not here is told as "did something no human can do". A power
-// nobody can see (a god who only looks, listens or wards himself) is in UNSEEN,
-// and is never told at all.
+// A power that is not here is told as "did something no human can do", with the
+// game's own name and tip for it when the game sends them (deeds.js), so that a
+// power added to the game is understood before anybody has written it in here.
+// A power nobody can see (a god who only looks, listens or wards himself) is in
+// UNSEEN, and is never told at all.
 //
 // Written from the side of the one who watches: no names of powers, no rules
 // of the game, nothing of what the god meant by it.
 
 export const POWERS = {
   // Thor
+  bolt: ['wonder', 9, 'pointed at the sky, and lightning came down where the hand pointed', 'with lightning out of the sky'],
+  leap: ['wonder', 8, 'leapt as far as an arrow flies, and the ground broke where the feet came down', 'by breaking the ground under them'],
+  bind: ['wonder', 8, 'cut a rune in the air, and {whom} stood rooted and could not move a foot'],
+  skyclear: ['kindness', 5, 'let the sky over {whom} be the same sky as over everybody else again'],
   mjolnir: ['wonder', 9, 'threw a hammer that grew as it flew and came back to the hand', 'with a thrown hammer'],
   lightning: ['wonder', 9, 'called lightning down from the sky', 'with lightning out of the sky'],
   chain: ['wonder', 9, 'threw lightning that leapt from one to the next', 'with lightning that leapt from one to the next'],
@@ -235,5 +241,5 @@ export const UNSEEN = new Set([
   'watcher', 'growing', 'foresee', 'rig', 'rigguest', 'rigteach', 'sealbite', 'sealleap', 'ownshape', 'alight',
   'lore', 'fateread', 'hlidskjalv', 'wanderer', 'shelter', 'sailset', 'letgo', 'makerest', 'fly', 'sting', 'perch', 'neck',
   'theft', 'salmonleap', 'tilldawn', 'bragi_down', 'forseti_down', 'hermod_down', 'magni_down', 'modi_down', 'ull_down',
-  'vali_down', 'vidar_down', 'bilskirnir', 'skyclear', 'skyvoice',
+  'vali_down', 'vidar_down', 'bilskirnir', 'skyvoice',
 ]);

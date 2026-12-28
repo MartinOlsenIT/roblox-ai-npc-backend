@@ -323,3 +323,65 @@ test('what is done to one of their own is another thing than what is done to som
   assert.equal((await db.prepare("SELECT mood FROM memories WHERE npc_id = 'villager_Ketil' AND note LIKE '%killed%' ORDER BY id DESC").first())?.mood, 'sad');
   assert.equal((await think({}, { sights: [{ ...shove, dear: 'yes' }] })).status, 400);
 });
+
+test('a power nobody has worded is told with the game\'s own name and tip for it', async () => {
+  const r = await think({}, { sights: [{ what: 'saw_deed', who: 'thor', deed: 'power', power: 'next_years_power', name: 'The <b>long</b> winter', tip: 'Snow lies {deep} over the valley\nfor a whole day.' }] });
+  assert.equal(r.status, 200);
+  assert.match(prompt(), /- You saw it with your own eyes, just now: Thor did something no human can do \(among the gods it is called "The blong\/b winter": "Snow lies deep over the valley for a whole day\."; those are their words for it, not what your eyes saw\)\./);
+  assert.deepEqual(await rows('SELECT note, importance FROM memories'), [{ note: 'I saw it myself: Thor did something no human can do (the gods call it "The blong/b winter").', importance: 7 }]);
+  // A power the backend has words for keeps them, whatever the game calls it.
+  await think({}, { sights: [{ what: 'saw_deed', who: 'thor', deed: 'power', power: 'fair', name: 'Fair weather', tip: 'Ends your storm.' }] });
+  assert.match(prompt(), /just now: Thor tore the clouds away with the hand, and the storm was gone\.\n/);
+  // Names that are no words at all are left out; a tip that is too long is cut at a word.
+  await think({}, { sights: [{ what: 'saw_deed', who: 'thor', deed: 'power', power: 'other_power', name: 7, tip: `${'word '.repeat(60)}end` }] });
+  assert.match(prompt(), /it is called "(word ){43}word"; those are/);
+});
+
+test('one who ends what they began is seen to end it', async () => {
+  await think({}, { sights: [{ what: 'saw_deed', who: 'thor', deed: 'power', power: 'storm', ended: true }] });
+  assert.match(prompt(), /just now: Thor made an end of something that Thor began before, with no more than their will\. What it was: Thor raised clouds, rain and thunder over the whole valley out of a clear sky\. It is over now\./);
+  assert.match((await rows('SELECT note FROM memories'))[0].note, /^I saw it myself: Thor made an end of something/);
+});
+
+test('every turn of the weather is told, and one at a god\'s will is a thing to pray over and to remember', async () => {
+  const prayer = { pray_to: 'thor', pray_for: 'thanks', prayer: 'Red-beard, you took the storm away.' };
+  answer = thinks(prayer);
+  assert.ok((await think()).body.prayer);
+  // by itself: told, and no more
+  let r = await think({}, { weather: 'rain', sights: [{ what: 'sky_turned', from: 'clear', to: 'rain' }] });
+  assert.equal(r.status, 200);
+  assert.match(prompt(), /- The weather has turned, from a clear sky to rain\.\n/);
+  assert.equal(/turning like that comes first/.test(prompt()), false);
+  assert.equal(r.body.prayer, null);
+  // all at once, and nobody seen
+  r = await think({}, { weather: 'clear', sights: [{ what: 'sky_turned', from: 'storm', to: 'clear', sudden: true }] });
+  assert.match(prompt(), /- The weather turned all at once, from storm to a clear sky, far faster than weather turns by itself\. Nothing you know of does that\. You did not see who or what made it so\./);
+  assert.match(prompt(), /The weather turning like that comes first now\./);
+  assert.equal(r.body.prayer, null);
+  assert.equal((await rows('SELECT * FROM memories WHERE source = ?', 'game')).length, 0);
+  // all at once, and they saw who
+  r = await think({}, { weather: 'clear', sights: [{ what: 'sky_turned', who: 'thor', from: 'storm', to: 'clear', sudden: true }] });
+  assert.match(prompt(), /You saw who did it: Thor\. The sky obeyed them before your eyes\./);
+  assert.ok(r.body.prayer);
+  assert.deepEqual(await rows('SELECT about, event_type, mood, importance, note FROM memories WHERE source = ?', 'game'), [
+    { about: 'thor', event_type: 'saw_deed', mood: 'curious', importance: 8, note: 'I saw it myself: Thor willed it, and the weather turned all at once from storm to a clear sky.' },
+  ]);
+  // a weather this backend has no word for is left out, never refused
+  r = await think({}, { sights: [{ what: 'sky_turned', from: 'clear', to: 'flood', sudden: true }, { what: 'sky_turned', from: 'rain', to: 'rain' }] });
+  assert.equal(r.status, 200);
+  assert.match(prompt(), /What just happened:\n- \(nothing out of the ordinary\)/);
+  assert.equal((await think({}, { sights: [{ what: 'sky_turned', who: 'a b', from: 'clear', to: 'rain' }] })).status, 400);
+});
+
+test('what the weather does to the ground is told, and a flood is a thing to pray over', async () => {
+  answer = thinks({ pray_to: 'thor', pray_for: 'protection', prayer: 'Thor, hold the river.' });
+  assert.ok((await think()).body.prayer);
+  let r = await think({}, { sights: [{ what: 'land_turned', how: 'deep_snow' }, { what: 'land_turned', how: 'puddles', gone: true }, { what: 'land_turned', how: 'lava' }] });
+  assert.equal(r.status, 200);
+  assert.match(prompt(), /- The snow lies deep now, to the knee and more\..*\n- The pools on the paths have dried up\.\n\n/);
+  assert.equal(r.body.prayer, null);
+  r = await think({}, { sights: [{ what: 'land_turned', how: 'flood' }] });
+  assert.match(prompt(), /- Water has risen over the low meadows by the river: the valley floods\./);
+  assert.ok(r.body.prayer);
+  assert.equal((await rows('SELECT * FROM memories WHERE source = ?', 'game')).length, 0);
+});
