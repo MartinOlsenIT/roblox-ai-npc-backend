@@ -377,6 +377,18 @@ CREATE TABLE IF NOT EXISTS kept (
   PRIMARY KEY (session_id, what)
 );
 
+-- What the game's requests have cost the database, by day and kind of request ('think', 'talk', 'prayers', 'other'),
+-- as D1 counts it: rows read and rows written, which the plan's limits and prices are on. One request in ten is
+-- written down and counted for ten, so the sums are estimates. For the owner's page. Numbers only.
+CREATE TABLE IF NOT EXISTS db_use (
+  day           TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  requests      INTEGER NOT NULL,
+  rows_read     INTEGER NOT NULL,
+  rows_written  INTEGER NOT NULL,
+  PRIMARY KEY (day, kind)
+);
+
 -- The prayers made before prayer_counts was there. A pair that is already counted is left alone.
 INSERT OR IGNORE INTO prayer_counts (session_id, npc_id, god, prayed, heard, unheard)
   SELECT session_id, npc_id, god, COUNT(*),

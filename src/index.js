@@ -35,7 +35,7 @@ import {
   isGuest,
 } from './lib.js';
 import {
-  json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc, meteredDb,
+  json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc, meteredDb, dbUseSample, dbUseKind, dbUseStatement,
   reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, keptStatement, WHILE_HERE,
 } from './common.js';
 import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
@@ -66,9 +66,22 @@ const SILENT = { say: '', action: 'none', target: null };
 export default {
   async fetch(request, env, ctx) {
     try {
-      if (env.D1_METER !== 'true') return await route(request, env, ctx);
+      // Every question to the database is counted (common.js), also what goes on after the answer has left
+      // (a night's work, a page of the book), and one request in ten is written down for the owner's page.
       const tally = { read: 0, written: 0, queries: 0 };
-      const response = await route(request, { ...env, DB: meteredDb(env.DB, tally) }, ctx);
+      const after = [];
+      const waits = ctx && typeof ctx.waitUntil === 'function';
+      const later = waits ? { waitUntil: (work) => { after.push(work); ctx.waitUntil(work); } } : ctx;
+      const response = await route(request, { ...env, DB: meteredDb(env.DB, tally) }, later);
+      const every = dbUseSample(env);
+      if (waits && every > 0 && Math.random() * every < 1) {
+        const kind = dbUseKind(new URL(request.url).pathname);
+        ctx.waitUntil(Promise.allSettled(after)
+          .then(() => dbUseStatement(env.DB, kind, tally, every).run())
+          .catch((error) => console.error('db use not written', error && error.message)));
+      }
+      if (env.D1_METER !== 'true') return response;
+      // (the tests that keep a thought cheap read the tally of one request here)
       const headers = new Headers(response.headers);
       headers.set('x-d1-rows-read', String(tally.read));
       headers.set('x-d1-rows-written', String(tally.written));

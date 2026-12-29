@@ -156,13 +156,18 @@ const todayUtc = () => new Date().toISOString().slice(0, 10);
 // Millionths of a dollar, as the backend counts them, written as dollars.
 const dollars = (microUsd, decimals) => `$${((Number(microUsd) || 0) / 1e6).toFixed(decimals)}`;
 
+// A whole number with spaces between the thousands.
+const big = (n) => String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+// What the paid Workers plan includes each month for the database.
+const DB_INCLUDED = { read: 25e9, written: 50e6 };
+
 // How a god answered a prayer, in the words of the page.
 const ANSWER_WORDS = { granted: 'innfridd', sign: 'fekk eit teikn', spoke: 'guden svara', punished: 'straffa', refused: 'fekk nei', dream: 'guden kom i ein draum' };
 
 async function overview(env) {
   const now = Date.now();
   const today = todayUtc();
-  const [globalRow, thinkRow, spendRows, waitingRow, activeRow, sessionRows, memoryRow, securityCount, recentSecurity] = await Promise.all([
+  const [globalRow, thinkRow, spendRows, waitingRow, activeRow, sessionRows, memoryRow, securityCount, recentSecurity, useRows] = await Promise.all([
     env.DB.prepare("SELECT day, count FROM rate_limits WHERE key = 'global'").first(),
     env.DB.prepare("SELECT day, count FROM rate_limits WHERE key = 'think_global'").first(),
     env.DB.prepare('SELECT day, purpose, calls, micro_usd FROM spend WHERE day >= ? ORDER BY day DESC').bind(`${today.slice(0, 7)}-01`).all(),
@@ -177,6 +182,8 @@ async function overview(env) {
     env.DB.prepare('SELECT COUNT(*) AS n FROM memories').first(),
     env.DB.prepare('SELECT COUNT(*) AS n FROM security_log WHERE at > ?').bind(now - 86400000).first(),
     env.DB.prepare('SELECT at, kind, detail, session_id, player_id FROM security_log ORDER BY id DESC LIMIT 8').all(),
+    // (an older backend has no such table yet)
+    env.DB.prepare('SELECT day, kind, requests, rows_read, rows_written FROM db_use WHERE day >= ? ORDER BY day DESC').bind(`${today.slice(0, 7)}-01`).all().catch(() => ({ results: [] })),
   ]);
 
   const sessions = sessionRows.results;
@@ -198,6 +205,19 @@ async function overview(env) {
   }
   const cell = (row) => html`<td>${row ? row.calls : 0}</td>
         <td>${dollars(row ? row.micro_usd : 0, 4)}</td>`;
+
+  // What the game's calls have cost the database: the backend writes down one call in ten, counted for ten.
+  const use = new Map();
+  const month = { read: 0, written: 0 };
+  for (const r of useRows.results) {
+    if (!use.has(r.day)) use.set(r.day, { day: r.day, requests: 0, read: 0, written: 0 });
+    const d = use.get(r.day);
+    d[r.kind] = r;
+    d.requests += r.requests; d.read += r.rows_read; d.written += r.rows_written;
+    month.read += r.rows_read; month.written += r.rows_written;
+  }
+  const each = (row) => (row && row.requests > 0 ? big(row.rows_read / row.requests) : html`<span class="dim">ingen</span>`);
+  const share = (n, of) => (n / of < 0.001 ? 'under 0,1' : (100 * n / of).toFixed(1).replace('.', ','));
 
   const body = html`
     <h1>Oversikt</h1>
@@ -242,6 +262,24 @@ async function overview(env) {
         ${cell(d.telling)}
         ${cell(d.errand)}
         <td>${dollars(d.total, 4)}</td>
+      </tr>`)}
+    </table>`}
+
+    <h2>Databasen</h2>
+    ${use.size === 0 ? html`<p class="dim">Ingenting talt enno denne månaden.</p>` : html`
+    <p>Denne månaden har spelet lese om lag <b>${big(month.read)}</b> rader (${share(month.read, DB_INCLUDED.read)} % av dei 25 milliardane som er med i planen)
+      og skrive om lag <b>${big(month.written)}</b> (${share(month.written, DB_INCLUDED.written)} % av dei 50 millionane).
+      <span class="dim">Tala er overslag: eitt av ti kall blir talt, og talt for ti. Denne nettsida sine eigne oppslag er ikkje med.</span></p>
+    <table>
+      <tr><th>Dag</th><th>Kall frå spelet</th><th>Rader lesne</th><th>Rader skrivne</th><th>Lesne per tanke</th><th>Lesne per svar i samtale</th><th>Lesne per bøneliste</th></tr>
+      ${[...use.values()].map((d) => html`<tr>
+        <td>${d.day}</td>
+        <td>${big(d.requests)}</td>
+        <td>${big(d.read)}</td>
+        <td>${big(d.written)}</td>
+        <td>${each(d.think)}</td>
+        <td>${each(d.talk)}</td>
+        <td>${each(d.prayers)}</td>
       </tr>`)}
     </table>`}
 

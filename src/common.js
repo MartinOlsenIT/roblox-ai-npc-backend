@@ -98,8 +98,8 @@ export const keepStatement = (env, sessionId, what, value) => env.DB.prepare(
    ON CONFLICT(session_id, what) DO UPDATE SET value = excluded.value, at = excluded.at`,
 ).bind(sessionId, what, JSON.stringify(value), Date.now());
 
-// What a request costs the database: rows read and rows written, as D1 counts them (it is these two the plan's daily limits
-// are on). Only where D1_METER is "true" (the tests that keep a thought cheap); the sums go out as response headers.
+// What a request costs the database: rows read and rows written, as D1 counts them (it is these two the plan's limits
+// and prices are on). Every question goes through here and is added to the tally of its request.
 export function meteredDb(db, tally) {
   const count = (result) => {
     const meta = (result && result.meta) || {};
@@ -109,7 +109,7 @@ export function meteredDb(db, tally) {
     return result;
   };
   const wrap = (statement) => ({
-    raw: statement,
+    statement,
     bind: (...args) => wrap(statement.bind(...args)),
     all: async () => count(await statement.all()),
     run: async () => count(await statement.run()),
@@ -121,8 +121,25 @@ export function meteredDb(db, tally) {
   });
   return {
     prepare: (sql) => wrap(db.prepare(sql)),
-    batch: async (statements) => (await db.batch(statements.map((s) => s.raw))).map(count),
+    batch: async (statements) => (await db.batch(statements.map((s) => s.statement))).map(count),
   };
+}
+
+// The tallies are added up by day and kind of request in the table db_use, for the owner's page. Writing a row costs
+// far more than reading one, so only one request in DB_USE_SAMPLE (10) is written down, counted for that many: the
+// sums are estimates that even out over a day. DB_USE_SAMPLE "0" writes nothing down, "1" every request.
+export const DB_USE_SAMPLE = 10;
+export function dbUseSample(env) {
+  const every = Number(env.DB_USE_SAMPLE);
+  return env.DB_USE_SAMPLE !== undefined && env.DB_USE_SAMPLE !== '' && Number.isFinite(every) && every >= 0 ? Math.floor(every) : DB_USE_SAMPLE;
+}
+export const dbUseKind = (path) => ({ '/npc/think': 'think', '/npc/message': 'talk', '/god/prayers': 'prayers' }[path] || 'other');
+export function dbUseStatement(db, kind, tally, weight) {
+  return db.prepare(
+    `INSERT INTO db_use (day, kind, requests, rows_read, rows_written) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(day, kind) DO UPDATE SET requests = requests + excluded.requests,
+       rows_read = rows_read + excluded.rows_read, rows_written = rows_written + excluded.rows_written`,
+  ).bind(todayUtc(), kind, weight, tally.read * weight, tally.written * weight + 1);
 }
 
 export async function readRate(env, playerId) {

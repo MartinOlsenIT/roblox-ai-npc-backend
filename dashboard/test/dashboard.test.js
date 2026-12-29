@@ -74,6 +74,9 @@ before(async () => {
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind('2020-01-01', 'think', 9, 99000000),
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'night', 31, 900),
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'errand', 47, 900),
+    db.prepare('INSERT INTO db_use (day, kind, requests, rows_read, rows_written) VALUES (?, ?, ?, ?, ?)').bind(today, 'think', 1200, 336000, 12000),
+    db.prepare('INSERT INTO db_use (day, kind, requests, rows_read, rows_written) VALUES (?, ?, ?, ?, ?)').bind(today, 'other', 300, 9000, 500),
+    db.prepare('INSERT INTO db_use (day, kind, requests, rows_read, rows_written) VALUES (?, ?, ?, ?, ?)').bind('2020-01-01', 'think', 10, 99999999, 5),
   ]);
   // Lasting beliefs, what the village makes of the player, gatherings, the buried and the world's own memory.
   const saw = (npc, mood, importance) => db.prepare(`INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
@@ -224,6 +227,16 @@ test('overview shows what Claude has cost this month against the budget, and tho
   assert.match(body, /<td>5000<\/td>\s*<td>\$1\.1500<\/td>/);
   assert.ok(!body.includes('2020-01-01'), 'old days are not listed');
   assert.ok(firstOfMonth || body.includes('$0.0200'));
+});
+
+test('overview shows what the game has cost the database this month', async () => {
+  const body = await (await get('/', { cookie: await cookie() })).text();
+  assert.match(body, /<h2>Databasen<\/h2>/);
+  assert.match(body, /lese om lag <b>345\u00a0000<\/b> rader \(under 0,1 %/);
+  assert.match(body, /skrive om lag <b>12\u00a0500<\/b> \(under 0,1 %/);
+  // 1,500 calls that day, and a thought read 280 rows
+  assert.match(body, /<td>1\u00a0500<\/td>\s*<td>345\u00a0000<\/td>\s*<td>12\u00a0500<\/td>\s*<td>280<\/td>/);
+  assert.ok(!body.includes('99\u00a0999\u00a0999'), 'old days are not counted');
 });
 
 test('session page shows what each villager thinks, believes, prays and tells', async () => {

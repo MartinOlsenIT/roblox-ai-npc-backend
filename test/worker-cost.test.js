@@ -29,7 +29,7 @@ before(async () => {
     modules: workerModules,
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: 'cost' },
-    bindings: { GAME_SECRET, ADMIN_TOKEN: 'a', ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', THINK_COOLDOWN_MS: '0', CONTENT_RATING: 'restricted', KEEP_CHAT_MEMORY: 'true', D1_METER: 'true' },
+    bindings: { GAME_SECRET, ADMIN_TOKEN: 'a', ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', THINK_COOLDOWN_MS: '0', CONTENT_RATING: 'restricted', KEEP_CHAT_MEMORY: 'true', D1_METER: 'true', DB_USE_SAMPLE: '1' },
     outboundService: async (request) => {
       const body = await request.json();
       if (body.tool_choice.name === 'npc_think') asked = JSON.stringify(body.messages);
@@ -174,4 +174,20 @@ test('the month\'s cost is summed once and then read as one row', async () => {
   assert.ok(Number(row.value) >= 28 * 8 * 2000);
   await think('V14');
   assert.equal((await db.prepare("SELECT at FROM kept WHERE session_id = '' AND what LIKE 'spend:%'").first()).at, row.at);
+});
+
+test('what the requests cost is written down by day and kind, for the owner\'s page', async () => {
+  const before = (await db.prepare("SELECT requests, rows_read, rows_written FROM db_use WHERE kind = 'think'").first()) || { requests: 0, rows_read: 0, rows_written: 0 };
+  const r = await think('V15');
+  let row = before;
+  for (let i = 0; i < 40 && row.requests === before.requests; i += 1) {   // (it is written after the answer has left)
+    await new Promise((done) => { setTimeout(done, 50); });
+    row = await db.prepare("SELECT requests, rows_read, rows_written FROM db_use WHERE kind = 'think'").first();
+  }
+  assert.equal(row.requests, before.requests + 1);
+  assert.ok(row.rows_read - before.rows_read >= r.read, `${row.rows_read - before.rows_read} ${r.read}`);
+  assert.ok(row.rows_read - before.rows_read <= r.read + 600);   // (with the night's work, when there was one)
+  assert.ok(row.rows_written - before.rows_written >= r.written + 1);
+  const kinds = (await db.prepare('SELECT kind FROM db_use ORDER BY kind').all()).results.map((k) => k.kind);
+  assert.deepEqual(kinds, ['other', 'prayers', 'talk', 'think']);
 });
