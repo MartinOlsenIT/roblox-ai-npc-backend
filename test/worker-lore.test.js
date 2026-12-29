@@ -101,6 +101,12 @@ test('the sky book is the ordinary book with the story\'s lines changed, and hol
   assert.ok(a[0].text.includes(SKY_WORLD_BOOK));
   assert.ok(!/the[ _]newcomer/i.test(a[0].text + a[1].text));
   assert.ok(a[1].text.includes('Thor is your god, and you still raise a horn to Odin, who fell.'));
+  // The sun: it burns the night folk there, and the old ones bear it for a while. Villagers have it as old people's talk.
+  assert.ok(SKY_WORLD_BOOK.includes('that the sun burns them, so that such things are never seen by day'));
+  assert.ok(!SKY_WORLD_BOOK.includes('the sun takes their strength') && WORLD_BOOK.includes('the sun takes their strength'));
+  assert.ok(b[1].text.includes('The sun burns your kind.') && b[1].text.includes('several hundred winters') && !b[1].text.includes('The sun drains you'));
+  assert.ok(buildSystem({ name: 'Aud', kind: 'vampire', core: {} }, {})[1].text.includes('The sun drains you hour by hour.'));
+  assert.ok(!a[1].text.includes('The sun burns your kind'), 'a living villager is not told what the night folk know of themselves');
   // And an ordinary world's is what it always was.
   const c = buildSystem({ name: 'Tomas', kind: 'mortal', core: { role: 'warrior' } }, {});
   assert.ok(c[0].text.includes(WORLD_BOOK));

@@ -59,17 +59,23 @@ const CHANGES = [
   { at: '- Thor guards ordinary people', put: [] },
   { at: '- There is one newcomer in the village', put: [SKY_CHILD] },
   { at: '- Other old places have a bad name after dark', keep: true, put: SKY_DARK },
+  // (the owner, 29 Dec 2026: in a sky world the sun burns the night folk. Villagers know it as old people's talk)
+  { at: '- Old people tell many things about the night folk', swap: ['that the sun takes their strength', 'that the sun burns them, so that such things are never seen by day'] },
 ];
 
 const ordinaryLines = WORLD_BOOK.split('\n');
 
 // False if the ordinary book was reworded so that a change no longer finds its line: the tests fail on it,
 // and the sky book would then say something of both worlds.
-export const skyBookIsWhole = CHANGES.every((c) => ordinaryLines.filter((line) => line.startsWith(c.at)).length === 1);
+export const skyBookIsWhole = CHANGES.every((c) => {
+  const found = ordinaryLines.filter((line) => line.startsWith(c.at));
+  return found.length === 1 && (!c.swap || found[0].includes(c.swap[0]));
+});
 
 export const SKY_WORLD_BOOK = ordinaryLines.flatMap((line) => {
   const change = CHANGES.find((c) => line.startsWith(c.at));
   if (!change) return [line];
+  if (change.swap) return [line.replace(change.swap[0], change.swap[1])];
   return change.keep ? [line, ...change.put] : change.put;
 }).join('\n');
 
@@ -101,6 +107,8 @@ export const SKY_GOD = {
 export const SKY_WORDS = [
   ['The one who came to the valley from outside is "the newcomer" unless a byname fits better', `The child of Torstein the smith, born and grown here, is "${SKY_PLAYER}" unless a byname fits better`],
   ['Odin and Thor are your gods.', 'Thor is your god, and you still raise a horn to Odin, who fell.'],
+  // (the night folk's own page: the sun burns there. One who is several hundred years old can bear it for a while)
+  ['The sun drains you hour by hour.', 'The sun burns your kind. A young one caught in the open by day burns. One with several hundred winters behind them can bear the sun for a while, keeping to shade and eaves, before it burns them too.'],
   ['the_newcomer', SKY_PLAYER_KEY],
   ['The newcomer', SKY_PLAYER],
   ['the newcomer', SKY_PLAYER],

@@ -198,7 +198,8 @@ crosses from one save to another or from one player to another; `test/worker-sav
 A world has a lore: which world book its people are told. Every world is told the ordinary book (`src/world.js`),
 except a True Sky God save, whose world is named with the ending `_sky` (`s_<playerId>_<n>_sky`). Such a world is told
 the sky book (`src/lore.js`): the long war of the gods is just over, Odin fell, Thor is king, and the player is the
-smith's own child, whom everybody has known since the cradle. The lore is read from the world's id and from nothing
+smith's own child, whom everybody has known since the cradle. The sun burns the night folk there, where it only drains
+them in the ordinary world. The lore is read from the world's id and from nothing
 else, so it is fixed when the world is opened, costs no row, can never be changed by a request, and an ordinary world
 can never be handed the sky book.
 
