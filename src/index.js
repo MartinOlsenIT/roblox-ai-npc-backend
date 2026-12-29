@@ -46,6 +46,7 @@ import { keeperOf, pageLines } from './book.js';
 import { standingOf, reputeLines, villageView, viewKey } from './repute.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer, handleErrand } from './mind-routes.js';
 import { handleStoryErrand, handleStoryErrandJudged, handleStoryErrandEnded } from './story-routes.js';
+import { handleVillageWork, handleVillageChild, handleVillageGrown, handleVillageState } from './village.js';
 import { handleSessionForget, sessionFitsPlayer } from './saves.js';
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement,
@@ -124,6 +125,10 @@ const GAME_ROUTES = {
   '/story/errand': handleStoryErrand,
   '/story/errand/judged': handleStoryErrandJudged,
   '/story/errand/ended': handleStoryErrandEnded,
+  '/village/work': handleVillageWork, // (village.js: what the builders raise, who a newborn is, what one grown takes up)
+  '/village/child': handleVillageChild,
+  '/village/grown': handleVillageGrown,
+  '/village/state': handleVillageState,
 };
 
 async function route(request, env, ctx) {

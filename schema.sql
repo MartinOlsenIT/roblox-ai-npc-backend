@@ -389,6 +389,18 @@ CREATE TABLE IF NOT EXISTS db_use (
   PRIMARY KEY (day, kind)
 );
 
+-- What the village has built and who was born in it (village.js): the game's own count, sent when it changes, one row
+-- for each part of it ('works', 'kin', 'grown'). The game's short words, and names and natures an AI made for a child
+-- out of the game's own facts. Nothing a player said. For the owner's page.
+CREATE TABLE IF NOT EXISTS village (
+  session_id  TEXT NOT NULL,
+  part        TEXT NOT NULL,
+  game_day    INTEGER NOT NULL,
+  state       TEXT NOT NULL,           -- JSON
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, part)
+);
+
 -- The prayers made before prayer_counts was there. A pair that is already counted is left alone.
 INSERT OR IGNORE INTO prayer_counts (session_id, npc_id, god, prayed, heard, unheard)
   SELECT session_id, npc_id, god, COUNT(*),

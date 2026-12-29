@@ -263,7 +263,7 @@ async function overview(env) {
     <h2>Kostnad per dag denne månaden</h2>
     ${days.size === 0 ? html`<p class="dim">Ingenting brukt enno denne månaden.</p>` : html`
     <table>
-      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>Natt (det dei kjem til å tru)</th><th>Kosta</th><th>Verdsboka</th><th>Kosta</th><th>Soga til slutt</th><th>Kosta</th><th>Ærend til historia</th><th>Kosta</th><th>I alt</th></tr>
+      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>Natt (det dei kjem til å tru)</th><th>Kosta</th><th>Verdsboka</th><th>Kosta</th><th>Soga til slutt</th><th>Kosta</th><th>Ærend til historia</th><th>Kosta</th><th>Bygda (bygg og born)</th><th>Kosta</th><th>I alt</th></tr>
       ${[...days.values()].map((d) => html`<tr>
         <td>${d.day}</td>
         ${cell(d.think)}
@@ -273,6 +273,7 @@ async function overview(env) {
         ${cell(d.book)}
         ${cell(d.telling)}
         ${cell(d.errand)}
+        ${cell(d.village)}
         <td>${dollars(d.total, 4)}</td>
       </tr>`)}
     </table>`}
@@ -386,6 +387,23 @@ function errandNn(text, whoIs) {
   } catch { return ''; }
 }
 const GATHER_WORDS = { thing: 'ting', burial: 'gravferd', feast: 'gilde' };
+// What the village builds and who is born in it (the backend's village.js; the game's VillageWorks and VillageKin).
+const WORK_WORDS = { shrine: 'heilagdom', temple: 'hov', stave_temple: 'stavhov', house: 'hus', stalls: 'marknadsbuer' };
+const MATERIAL_WORDS = { timber: 'tømmer', stone: 'stein', turf: 'torv' };
+const PAIR_WORDS = { fond: 'glade i kvarandre', promised: 'trulova', wed: 'gifte' };
+const YOUNG_WORDS = { babe: 'spedbarn', child: 'barn', youth: 'ungdom', due: 'snart vaksen' };
+const GOD_NAMES = { odin: 'Odin', thor: 'Tor', freyja: 'Frøya', loki: 'Loke', heimdall: 'Heimdall', hel: 'Hel' };
+// The rows of one part of the village's state, or none when it is missing or cannot be read.
+function villagePart(rows, part, key) {
+  const row = rows.find((r) => r.part === part);
+  if (!row) return [];
+  try {
+    const list = JSON.parse(row.state)[key];
+    return Array.isArray(list) ? list.filter((x) => x && typeof x === 'object') : [];
+  } catch {
+    return [];
+  }
+}
 const VERDICT_WORDS = { outlawed: 'fredlaus', fined: 'bot', cleared: 'frikjend' };
 const NOT_PEOPLE = ['self', 'village', 'nobody', 'player', ''];
 
@@ -412,7 +430,7 @@ async function sessionPage(env, sessionId) {
 
   // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
   const none = () => ({ results: [] });
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards, storyErrands] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards, storyErrands, villageRows] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -438,8 +456,13 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare('SELECT prayer_id, thought FROM prayer_echoes WHERE session_id = ?').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT npc_id, about, level FROM regards WHERE session_id = ?').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT e.npc_id, e.game_day, e.title, e.blurb, e.shape, e.model, e.state, e.why, e.micro_usd, x.state AS end_state, x.option AS end_option, x.parts AS end_parts FROM story_errands e LEFT JOIN story_errand_ends x ON x.errand_id = e.id WHERE e.session_id = ? ORDER BY e.id DESC LIMIT 40').bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT part, game_day, state FROM village WHERE session_id = ?').bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
+  const works = villagePart(villageRows.results, 'works', 'works');
+  const couples = villagePart(villageRows.results, 'kin', 'pairs');
+  const young = villagePart(villageRows.results, 'kin', 'young');
+  const grownUp = villagePart(villageRows.results, 'grown', 'grown');
 
   // Villagers speak of each other and of the player by id; the page says who.
   const villagerNames = new Map(npcs.results.map((n) => [n.npc_id, n.name]));
@@ -579,6 +602,58 @@ async function sessionPage(env, sessionId) {
         <td>${g.present}</td>
       </tr>`)}
     </table>` : ''}
+    ${works.length + couples.length + young.length + grownUp.length > 0 ? html`<h2>Bygda byggjer og veks</h2>
+    ${works.length > 0 ? html`<h3>Det byggjarane har reist (${works.length})</h3>
+    <table>
+      <tr><th>Kva</th><th>Namn</th><th>Kvar</th><th>Byrja dag</th><th>Stode</th><th>Held på med</th><th>Rissa inn</th></tr>
+      ${works.map((w) => html`<tr>
+        <td>${WORK_WORDS[w.kind] || w.kind}${w.god ? html` <span class="dim">til ${GOD_NAMES[w.god] || w.god}</span>` : ''}</td>
+        <td>${w.name}</td>
+        <td>${w.where}</td>
+        <td>${w.begun === null || w.begun === undefined ? '' : w.begun}</td>
+        <td>${w.done !== null && w.done !== undefined ? html`<span class="tag">ferdig dag ${w.done}</span>` : html`<span class="tag game">${Number(w.part) || 0} %</span>`}</td>
+        <td>${w.done !== null && w.done !== undefined || !w.making ? '' : html`${w.making}<br><span class="dim">${MATERIAL_WORDS[w.need] || w.need || ''}: ${Number(w.have) || 0} av ${Number(w.of) || 0} lass ligg der</span>`}</td>
+        <td class="dim">${w.carved || ''}</td>
+      </tr>`)}
+    </table>` : ''}
+    ${couples.length > 0 ? html`<h3>Par (${couples.length})</h3>
+    <table>
+      <tr><th>Ho</th><th>Han</th><th>Stode</th><th>Sidan dag</th><th>Ventar barn</th></tr>
+      ${couples.map((c) => html`<tr>
+        <td>${c.woman}</td>
+        <td>${c.man}</td>
+        <td>${PAIR_WORDS[c.state] || c.state}${c.canon ? html` <span class="dim">(frå før spelet byrja)</span>` : ''}</td>
+        <td>${c.since === null || c.since === undefined ? '' : c.since}</td>
+        <td>${c.due !== null && c.due !== undefined ? html`<span class="tag game">ventar barn dag ${c.due}</span>` : ''}</td>
+      </tr>`)}
+    </table>` : ''}
+    ${young.length > 0 ? html`<h3>Born (${young.length})</h3>
+    <table>
+      <tr><th>Namn</th><th>Foreldre</th><th>Fødd dag</th><th>Alder</th><th>Lynne</th><th>Korleis barnet er</th><th>Det barnet seier</th></tr>
+      ${young.map((c) => html`<tr>
+        <td>${c.name} <span class="dim">(${c.sex === 'f' ? 'jente' : 'gut'})</span></td>
+        <td>${c.mother} og ${c.father}</td>
+        <td>${c.born === null || c.born === undefined ? '' : c.born}</td>
+        <td>${YOUNG_WORDS[c.stage] || c.stage}</td>
+        <td>${c.temper}</td>
+        <td>${c.nature}${c.ai ? html` <span class="tag">AI-en</span>` : html` <span class="dim">(spelet sitt eige)</span>`}</td>
+        <td class="dim">${(Array.isArray(c.sayings) ? c.sayings : []).map((line) => html`«${line}»<br>`)}</td>
+      </tr>`)}
+    </table>` : ''}
+    ${grownUp.length > 0 ? html`<h3>Fødde i bygda og vaksne no (${grownUp.length})</h3>
+    <table>
+      <tr><th>Namn</th><th>Foreldre</th><th>Fødd dag</th><th>Vaksen dag</th><th>Arbeid</th><th>Lynne</th><th>Kven dei er vortne</th></tr>
+      ${grownUp.map((g) => html`<tr>
+        <td>${g.name}${g.dead ? html` <span class="tag">død</span>` : ''}</td>
+        <td>${g.mother} og ${g.father}</td>
+        <td>${g.born === null || g.born === undefined ? '' : g.born}</td>
+        <td>${g.grown === null || g.grown === undefined ? '' : g.grown}</td>
+        <td>${g.trade}</td>
+        <td>${g.temper}</td>
+        <td>${g.about}</td>
+      </tr>`)}
+    </table>` : ''}
+    <p class="dim">Spelet avgjer sjølv kvar det kan byggjast, kven som finn saman og når eit barn vert født. AI-en vert spurd om tre ting, som den bygdebuaren det gjeld: kva byggjarane skal reise no, kva barnet skal heite og korleis det er, og kva arbeid den vaksne tek opp.</p>` : ''}
     ${errands.results.length > 0 ? html`<h2>Det samtalane førte til (${errands.results.length})</h2>
     <table>
       <tr><th>Dag</th><th>Kven</th><th>Sa det til</th><th>Kva dei gjekk med på å gjere</th><th>Korleis det gjekk</th></tr>

@@ -90,6 +90,15 @@ before(async () => {
       .bind('s_1234567890', 'villager_Lucia', 'self', 'I am braver than I thought.', 'happy', 3, now),
     db.prepare("INSERT INTO gatherings (session_id, kind, about, game_day, state, verdict, present, created_at) VALUES ('s_1234567890', 'thing', '1234567890', 3, 'over', 'outlawed', 4, ?)").bind(now),
     db.prepare("INSERT INTO gatherings (session_id, kind, about, game_day, state, verdict, present, created_at) VALUES ('s_1234567890', 'burial', 'villager_Aud', 3, 'called', '', 0, ?)").bind(now),
+    // What the village has built and who was born in it (the backend's village.js).
+    db.prepare("INSERT INTO village (session_id, part, game_day, state, updated_at) VALUES ('s_1234567890', 'works', 9, ?, ?)").bind(JSON.stringify({ day: 9, works: [
+      { kind: 'shrine', god: 'thor', name: `Thor's Stone ${EVIL}`, carved: 'Here he stood.', where: 'east of the village', begun: 4, done: 6, part: 100, making: '', need: null, have: 0, of: 0 },
+      { kind: 'house', god: null, name: "Signe and Trygve's house", carved: '', where: 'by the west gate', begun: 7, done: null, part: 40, making: 'the walls', need: 'timber', have: 2, of: 5 },
+    ] }), now),
+    db.prepare("INSERT INTO village (session_id, part, game_day, state, updated_at) VALUES ('s_1234567890', 'kin', 9, ?, ?)").bind(JSON.stringify({ day: 9,
+      pairs: [{ woman: 'Signe', man: 'Trygve', state: 'wed', since: 5, due: 10, canon: false }],
+      young: [{ name: 'Dagny', sex: 'f', mother: 'Signe', father: 'Trygve', born: 6, stage: 'child', temper: 'cheerful despite the dark', nature: `Laughs a lot ${EVIL}`, sayings: ['I can whistle.'], ai: true }] }), now),
+    db.prepare("INSERT INTO village (session_id, part, game_day, state, updated_at) VALUES ('s_1234567890', 'grown', 9, 'not json', ?)").bind(now),
     db.prepare("INSERT INTO gone (session_id, npc_id, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 3, ?)").bind(now),
     db.prepare("INSERT INTO happenings (session_id, kind, title, text, place, weight, far, game_day, created_at) VALUES ('s_1234567890', 'death', 'Aud is buried', ?, 'the_square', 5, 0, 3, ?)")
       .bind(`Aud was laid in the ground ${EVIL}`, now),
@@ -276,6 +285,25 @@ test('session page shows what each villager thinks, believes, prays and tells', 
   assert.match(body, /ikkje sagt enno/);
   assert.match(body, /Snakkar med: odin/);
   assert.match(body, /1 bøn ventar på svar/);
+});
+
+test('session page shows what the village has built, its couples and its children', async () => {
+  const body = await (await get('/s/s_1234567890', { cookie: await cookie() })).text();
+  assert.match(body, /Bygda byggjer og veks/);
+  assert.match(body, /Det byggjarane har reist \(2\)/);
+  assert.match(body, /heilagdom <span class="dim">til Tor<\/span>/);
+  assert.match(body, /Thor&#39;s Stone &lt;script&gt;/);
+  assert.match(body, /ferdig dag 6/);
+  assert.match(body, /the walls<br><span class="dim">tømmer: 2 av 5 lass ligg der<\/span>/);
+  assert.match(body, /Par \(1\)/);
+  assert.match(body, /ventar barn dag 10/);
+  assert.match(body, /Born \(1\)/);
+  assert.match(body, /Dagny <span class="dim">\(jente\)<\/span>/);
+  assert.match(body, /Laughs a lot &lt;script&gt;/);
+  assert.match(body, /«I can whistle\.»/);
+  // (a part that cannot be read is left out, and the rest of the page still shows)
+  assert.doesNotMatch(body, /Fødde i bygda og vaksne no/);
+  assert.doesNotMatch(body, /<script>alert/);
 });
 
 test('session page shows lasting beliefs, what the village makes of the player, gatherings and the saga', async () => {
