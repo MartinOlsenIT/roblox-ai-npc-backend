@@ -225,6 +225,7 @@ export async function handleThink(env, body, path, ctx) {
 
   const input = await askCharacter(env, {
     npc,
+    world: sessionId,
     messages: [{
       role: 'user',
       content: buildThinkContent({
@@ -411,6 +412,7 @@ async function sleepOn(env, { npc, sessionId, npcId, playerId, today, memories, 
   const whom = aboutWhom({ memories: turned, beliefs, known, playerId });
   const input = await askCharacter(env, {
     npc,
+    world: sessionId,
     messages: [{ role: 'user', content: buildNightContent({ today, memories: turned.sort((a, b) => a.id - b.id), beliefs, whom, playerId, names }) }],
     tool: 'npc_night',
     purpose: 'night',
@@ -466,6 +468,7 @@ async function writePage(env, { npc, keeper, sessionId, npcId, today, nameOf, vi
 
   const input = await askCharacter(env, {
     npc,
+    world: sessionId,
     messages: [{
       role: 'user',
       content: buildPageContent({

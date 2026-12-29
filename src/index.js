@@ -15,6 +15,7 @@
 // All SQL uses "?" placeholders (bind), never text glued together, so player
 // text can never become part of a database command.
 
+import { loreOf, notOfThisWorld, answerForSky } from './lore.js';
 import {
   LIMITS,
   safeEqual,
@@ -171,7 +172,15 @@ async function route(request, env, ctx) {
     return json({ error: 'bad_request', detail: 'not JSON' }, 400);
   }
 
-  return handler(env, body, path, ctx);
+  // A world's lore is in its id (lore.js). One who is not of that world is never met there, whatever the request is for,
+  // and what a sky world is answered says "Torstein's child" where the ordinary world says "the newcomer".
+  const lore = loreOf(body && body.sessionId);
+  const stranger = notOfThisWorld(body, lore);
+  if (stranger) return badRequest(env, path, `not of this world: ${stranger}`, body);
+  const response = await handler(env, body, path, ctx);
+  if (lore !== 'sky') return response;
+  const answer = await response.text();
+  return new Response(answerForSky(answer), { status: response.status, headers: response.headers });
 }
 
 // ---------------------------------------------------------------------------
@@ -304,6 +313,7 @@ async function handleMessage(env, body, path) {
   const opening = turnRows.results.length === 0 ? said : '';
   const input = await askCharacter(env, {
     npc,
+    world: sessionId,
     messages: [...history, {
       role: 'user',
       content: buildUserContent({
@@ -452,6 +462,7 @@ async function handleEndConversation(env, body, path) {
 
   const input = await askCharacter(env, {
     npc,
+    world: sessionId,
     messages: [{
       role: 'user',
       content:

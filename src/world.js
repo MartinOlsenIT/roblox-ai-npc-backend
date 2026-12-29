@@ -46,6 +46,9 @@ export const GODS = {
 export const OTHER_GODS = {
   hel: 'Hel',
   vidar: 'Vidar', vali: 'Vali', magni: 'Magni', modi: 'Modi', hermod: 'Hermod', ull: 'Ull', forseti: 'Forseti', bragi: 'Bragi',
+  // Only in a True Sky God save (lore.js; in any other world the key is refused): the player in the shape of a god.
+  // Nobody has a god's name for them, so they are named as the villagers name the player there.
+  sky: "Torstein's child",
 };
 
 const { valley, village, mountain, castle } = PLACES;

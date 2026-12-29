@@ -217,6 +217,16 @@ test('each of a player\'s saves is a world of its own on the overview, with its 
   assert.equal(saveOf('s_1234567890_0', '1234567890'), 'Utan save (naudverd)');
   assert.equal(saveOf('s_12345678901', '1234567890'), '');
   assert.equal(saveOf('s_test', 'test2'), '');
+  // A True Sky God save: the same save number, and the lore read from the ending, as the backend reads it.
+  const { loreOf } = await import('../src/index.js');
+  const backend = await import('../../src/lore.js');
+  assert.equal(saveOf('s_1234567890_3_sky', '1234567890'), 'Save 3');
+  assert.equal(saveOf('s_1234567890_0_sky', '1234567890'), 'Utan save (naudverd)');
+  for (const id of ['s_1234567890', 's_1234567890_3', 's_1234567890_3_sky', 's_1234567890_0_sky', 'test_1234567890_2_sky', 's_sky', 'sky', 's_1_skye']) {
+    assert.equal(loreOf(id), backend.loreOf(id), id);
+  }
+  assert.equal(loreOf('s_1234567890_3_sky'), 'sky');
+  assert.equal(loreOf('s_1234567890_3'), '');
   assert.equal(saveOf(`s_1234567890_${EVIL}`, '1234567890'), '');
 
   const now = Date.now();
@@ -226,8 +236,15 @@ test('each of a player\'s saves is a world of its own on the overview, with its 
   assert.match(body, /\/s\/s_1234567890_2"[\s\S]*?<td>Save 2<\/td>/);
   assert.match(body, /\/s\/s_1234567890"[\s\S]*?<td>Save 1<\/td>/);
   const one = await (await get('/s/s_1234567890_2', { cookie: await cookie() })).text();
-  assert.match(one, /Save 2 · Verd s_1234567890_2/);
-  await db.prepare("DELETE FROM sessions WHERE id = 's_1234567890_2'").run();
+  assert.match(one, /Save 2 · Verd s_1234567890_2 · lore: den vanlege verdsboka/);
+  // A True Sky God save says so, on the overview and on its own page.
+  await db.prepare('INSERT INTO sessions (id, player_id, created_at, last_seen) VALUES (?, ?, ?, ?)').bind('s_1234567890_3_sky', '1234567890', now - 3000, now - 400).run();
+  const withSky = await (await get('/', { cookie: await cookie() })).text();
+  assert.match(withSky, /\/s\/s_1234567890_3_sky"[\s\S]*?<td>Save 3 <span class="tag">Himmelgud-soga<\/span><\/td>/);
+  assert.doesNotMatch(withSky.split('/s/s_1234567890_2"')[1].split('</tr>')[0], /Himmelgud/);
+  const skyPage = await (await get('/s/s_1234567890_3_sky', { cookie: await cookie() })).text();
+  assert.match(skyPage, /Save 3 · Verd s_1234567890_3_sky · lore: Himmelgud-soga/);
+  await db.prepare("DELETE FROM sessions WHERE id IN ('s_1234567890_2', 's_1234567890_3_sky')").run();
 });
 
 test('all game and Roblox text is shown as plain text, never as HTML', async () => {

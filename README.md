@@ -193,6 +193,25 @@ crosses from one save to another or from one player to another; `test/worker-sav
   `src/saves.js`: a test reads `schema.sql` and fails until it is.
 - The dashboard shows which save each world is.
 
+## Two lores that never mix
+
+A world has a lore: which world book its people are told. Every world is told the ordinary book (`src/world.js`),
+except a True Sky God save, whose world is named with the ending `_sky` (`s_<playerId>_<n>_sky`). Such a world is told
+the sky book (`src/lore.js`): the long war of the gods is just over, Odin fell, Thor is king, and the player is the
+smith's own child, whom everybody has known since the cradle. The lore is read from the world's id and from nothing
+else, so it is fixed when the world is opened, costs no row, can never be changed by a request, and an ordinary world
+can never be handed the sky book.
+
+- **The book.** Every call for a sky world starts with the sky book, to the letter the same each time.
+- **The words.** Everything else the AI reads calls the player "the newcomer". For a sky world this is turned to
+  "Torstein's child" at the one door every call goes through, and the answer is turned back, so no other code knows
+  of it. What the backend answers the game (news, pages) is worded the same way.
+- **Who can be met.** In a sky world nobody prays to Odin, Loki or Heimdall, and a request that names one of them
+  (or the two old men on the road, who are Odin and Heimdall) is refused with 400. The player's god shape there has
+  the key `sky`, which is refused in every other world.
+
+The owner's page says which lore a world has. `test/worker-lore.test.js` holds the two apart.
+
 ## The world's own memory
 
 The game tells the backend what has happened, and every villager knows it the next

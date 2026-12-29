@@ -362,8 +362,8 @@ async function whoAnswers(env, { sessionId, playerId }, ids, path, kind) {
   return { npc, by };
 }
 
-const ask = (env, npc, content, tool) => askCharacter(env, {
-  npc, messages: [{ role: 'user', content }], tool: tool.name, only: tool, purpose: 'village', room: VILLAGE.room,
+const ask = (env, world, npc, content, tool) => askCharacter(env, {
+  npc, world, messages: [{ role: 'user', content }], tool: tool.name, only: tool, purpose: 'village', room: VILLAGE.room,
 });
 
 export async function handleVillageWork(env, body, path) {
@@ -373,7 +373,7 @@ export async function handleVillageWork(env, body, path) {
   if (v.builders.length === 0) return json({ error: 'npc_not_found' }, 404);
   const { npc, by, refused } = await whoAnswers(env, v, v.builders, path, 'work');
   if (refused) return refused;
-  const input = await ask(env, npc, workContent(v), workTool(v.wishes.map((w) => w.key)));
+  const input = await ask(env, v.sessionId, npc, workContent(v), workTool(v.wishes.map((w) => w.key)));
   const made = input ? sanitizeWork(input, v.wishes) : null;
   if (!made) return json({ error: 'ai_unavailable' }, 502);
   return json({ ...made, by });
@@ -385,7 +385,7 @@ export async function handleVillageChild(env, body, path) {
   const v = checked.value;
   const { npc, by, refused } = await whoAnswers(env, v, [v.mother.npcId, v.father.npcId], path, 'child');
   if (refused) return refused;
-  const input = await ask(env, npc, childContent({ ...v, asMother: by === v.mother.npcId }), childTool(v.tempers));
+  const input = await ask(env, v.sessionId, npc, childContent({ ...v, asMother: by === v.mother.npcId }), childTool(v.tempers));
   const made = input ? sanitizeChild(input, v) : null;
   if (!made) return json({ error: 'ai_unavailable' }, 502);
   return json({ ...made, by });
@@ -397,7 +397,7 @@ export async function handleVillageGrown(env, body, path) {
   const v = checked.value;
   const { npc, by, refused } = await whoAnswers(env, v, [v.mother.npcId, v.father.npcId], path, 'grown');
   if (refused) return refused;
-  const input = await ask(env, npc, grownContent({ ...v, asMother: by === v.mother.npcId }), grownTool(v.trades, v.tempers));
+  const input = await ask(env, v.sessionId, npc, grownContent({ ...v, asMother: by === v.mother.npcId }), grownTool(v.trades, v.tempers));
   const made = input ? sanitizeGrown(input, v) : null;
   if (!made) return json({ error: 'ai_unavailable' }, 502);
   return json({ ...made, by });

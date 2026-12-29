@@ -1,0 +1,177 @@
+// A world has a lore: which world book its people are told.
+//
+//   ''     the ordinary book (world.js), for every world there has ever been
+//   'sky'  the book of a True Sky God save: the long war of the gods is just over, Odin fell, Thor is king,
+//          and the player is the smith's own child, known to everybody since the cradle
+//
+// The owner's rule (29 Dec 2026): the sky lore holds ONLY in sky saves, and the two must never mix. So the lore is
+// not something a request can say and not a row that can be changed. It is the ending of the world's own id:
+// "s_<playerId>_<n>_sky". A world IS its id, so its lore is fixed when it is opened, can never change afterwards,
+// and an ordinary world can never be handed the sky book (or a sky world the ordinary one). It costs no row and no read.
+//
+// Three things keep the two apart:
+//   1. the book        buildSystem (lib.js) starts every call for a sky world with SKY_WORLD_BOOK, to the letter
+//                      the same each time, so that Claude's copy of it is read again at a tenth of the price
+//   2. the words       everything else the AI reads was written for the ordinary world and calls the player
+//                      "the newcomer". toSky turns that, and the few other lines that differ, at the one door
+//                      every call goes through (askCharacter, common.js), and fromSky turns the answer back
+//   3. who can be met  a request for a sky world that names one who is not of it (Odin, Loki, Heimdall, or
+//                      Odin and Heimdall as old men on the road) is refused, and so is the sky god's key in
+//                      an ordinary world (notOfThisWorld, asked by the router before any handler)
+//
+// No story secret is written here: this file is public, and the book holds only what a villager knows.
+
+import { WORLD_BOOK, PLACES } from './world.js';
+
+export const loreOf = (sessionId) => (typeof sessionId === 'string' && sessionId.endsWith('_sky') ? 'sky' : '');
+
+// ---------------------------------------------------------------------------
+// The sky book: the ordinary one, with these lines changed
+// ---------------------------------------------------------------------------
+
+const { mountain } = PLACES;
+
+// (in place of the two first lines of "The gods")
+const SKY_GODS = [
+  '- To people here the gods are real, the way weather is real, and everybody old enough has seen what their war did. Nobody speaks of "a religion". They keep the customs, and they give so that they may be given to.',
+  '- The long war of the gods, that the old songs called Ragnarok, is over. It lasted longer than any people can count, a hundred lifetimes and more, and it ended about twenty winters ago, in the time of those who are old now. They remember the last years: a sky that burned at night, three winters with no summer between, the ground shaking, and then a morning when it was still.',
+  `- The earth stands, and it is scarred. The split ridges and burnt shelves above ${mountain} are from the war, and so are the great bones in the high bogs. Nobody builds up there.`,
+  '- Odin fell in the war. The warriors say he sits in Valhall among the slain and will not come back, and that he is content there. People still raise a horn to him, as to a great king who is dead; they do not ask him for help.',
+  '- Thor lived. He is king of the gods now, wounded and weary, in an Asgard that the war left in ruins and that the gods who lived are building again. He still guards ordinary people: thunder, storm, weather for the crops, strength against trolls and the dead. Most prayers go to him.',
+  '- Freyja lives: love and seid, and half of the slain are hers. Frey gives good years and peace, Njord fish and calm water.',
+  '- Loki and Heimdall are dead. They killed each other on the last day, as it was foretold. Nobody prays to either. Some spit when Loki is named.',
+  '- Hel still keeps the dead who did not fall in battle, under the earth. Nobody asks her for anything.',
+];
+
+// (at the end of "The dark")
+const SKY_DARK = [
+  '- Not everything that fought the gods died. Giants still live in the high ridges and the ice, few and hiding: the old word is jotun. Some are as tall as three men, and some are said to take the shape of a great eagle. Herders have seen such an eagle over the passes.',
+  '- There are lindworms too, great serpents with venom that kills grass and fish, in barrows and deep holes. Nobody here has seen one and lived to be believed.',
+  '- The old people say that the night folk came with the war, out of the roots of the world, and stayed when it ended. Nobody knows more than that.',
+];
+
+// (in place of the line about the one newcomer)
+const SKY_CHILD = '- Torstein the smith and his wife Asa had one child, grown now, whom everybody here has known since the cradle.';
+
+// Where each change goes: the first words of the ordinary line it replaces, or follows.
+const CHANGES = [
+  { at: '- To people here the gods are real', put: SKY_GODS },
+  { at: '- Thor guards ordinary people', put: [] },
+  { at: '- There is one newcomer in the village', put: [SKY_CHILD] },
+  { at: '- Other old places have a bad name after dark', keep: true, put: SKY_DARK },
+];
+
+const ordinaryLines = WORLD_BOOK.split('\n');
+
+// False if the ordinary book was reworded so that a change no longer finds its line: the tests fail on it,
+// and the sky book would then say something of both worlds.
+export const skyBookIsWhole = CHANGES.every((c) => ordinaryLines.filter((line) => line.startsWith(c.at)).length === 1);
+
+export const SKY_WORLD_BOOK = ordinaryLines.flatMap((line) => {
+  const change = CHANGES.find((c) => line.startsWith(c.at));
+  if (!change) return [line];
+  return change.keep ? [line, ...change.put] : change.put;
+}).join('\n');
+
+export const bookOf = (lore) => (lore === 'sky' ? SKY_WORLD_BOOK : WORLD_BOOK);
+
+// ---------------------------------------------------------------------------
+// The words
+// ---------------------------------------------------------------------------
+
+// What the villagers call the player in a sky world, and the key the AI writes for them there.
+export const SKY_PLAYER = "Torstein's child";
+const SKY_PLAYER_KEY = 'torsteins_child';
+
+// The sky god is the player in the shape that broke out of them (the key "sky"; world.js has the name for a sentence,
+// which is the player's own). Nobody has a god's name for it yet: when the story has taught the valley one, the game
+// sends it as news. The words are the story's own (thread "Build True Sky God storyline", 29 Dec 2026).
+const SKY_SEEN = 'There is daylight about the head where there should be none, and the air round the hands smells of rain and iron';
+export const SKY_GOD = {
+  presence: `${SKY_PLAYER}, whom you have known since the cradle, and is not. ${SKY_SEEN}. ` +
+    "No human now: you have no god's name for what stands there, and you can only guess (Thor's mark, a changeling, a curse)",
+  speaker: `The one before you, speaking to you, is ${SKY_PLAYER}, whom you have known since the cradle, and is not. ${SKY_SEEN}. ` +
+    "You can see that this is no human now. You have no god's name for what they have become: you may guess (Thor's mark, a changeling, a curse), you do not know, " +
+    'and you do not ask for a name. Whatever they say to you, small talk too, your answer shows that you see it, and that you knew the child: ' +
+    'by awe, by fear, by pride or by defiance. Which of them is for your own faith and temper to decide.',
+};
+
+// Whole sentences first, then the word itself. Each is looked for as it stands in the ordinary prompts:
+// test/worker-lore.test.js fails when one of the sentences is no longer there.
+export const SKY_WORDS = [
+  ['The one who came to the valley from outside is "the newcomer" unless a byname fits better', `The child of Torstein the smith, born and grown here, is "${SKY_PLAYER}" unless a byname fits better`],
+  ['Odin and Thor are your gods.', 'Thor is your god, and you still raise a horn to Odin, who fell.'],
+  ['the_newcomer', SKY_PLAYER_KEY],
+  ['The newcomer', SKY_PLAYER],
+  ['the newcomer', SKY_PLAYER],
+];
+
+export const toSky = (text) => (typeof text === 'string' ? SKY_WORDS.reduce((t, [from, to]) => t.replaceAll(from, to), text) : text);
+
+// Every string in a value, through lists and objects (keys are left as they are).
+export function deep(value, change) {
+  if (typeof value === 'string') return change(value);
+  if (Array.isArray(value)) return value.map((v) => deep(v, change));
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, deep(v, change)]));
+  return value;
+}
+
+// Those nobody can pray to or meet in a sky world: fallen in the war. (wanderer and rig are Odin and Heimdall on the road.)
+export const SKY_FALLEN = ['odin', 'loki', 'heimdall'];
+const NOT_IN_SKY = new Set([...SKY_FALLEN, 'wanderer', 'rig', ...SKY_FALLEN.map((g) => `${g}_voice`)]);
+const ONLY_IN_SKY = new Set(['sky']);
+
+// The tools as a sky world is given them: the same, in the sky's words, and with no fallen god to choose in a prayer.
+export function toolsForSky(tools) {
+  const walk = (value) => {
+    if (typeof value === 'string') return toSky(value);
+    if (Array.isArray(value)) return value.map(walk);
+    if (!value || typeof value !== 'object') return value;
+    const out = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v)]));
+    // (a list of choices that names Thor and a fallen god is a list of gods)
+    if (Array.isArray(out.enum) && out.enum.includes('thor') && SKY_FALLEN.some((g) => out.enum.includes(g))) {
+      out.enum = out.enum.filter((g) => !SKY_FALLEN.includes(g));
+    }
+    return out;
+  };
+  return walk(tools);
+}
+
+// What the AI answered in a sky world, in the words the rest of the code knows.
+export function fromSky(input) {
+  const back = deep(input, (s) => (/^torstein'?s[ _]child$/i.test(s.trim()) ? 'the_newcomer' : s.replaceAll(SKY_PLAYER_KEY, 'the_newcomer')));
+  if (back && typeof back === 'object' && !Array.isArray(back) && SKY_FALLEN.includes(back.pray_to)) back.pray_to = 'nobody';
+  return back;
+}
+
+// What the backend sends back to the game for a sky world (news, pages, lines for the screen), as text.
+export const answerForSky = (text) => text.replaceAll('The newcomer', SKY_PLAYER).replaceAll('the newcomer', SKY_PLAYER);
+
+// ---------------------------------------------------------------------------
+// Who can be met
+// ---------------------------------------------------------------------------
+
+// The fields of a request where somebody is named by key, alone or in a list. Words somebody typed are never looked at.
+const WHO = new Set(['speaker', 'visitor', 'god', 'who', 'whom', 'by', 'about', 'made_by', 'asker', 'partner']);
+const WHO_LISTS = new Set(['people', 'sees', 'listeners', 'to', 'present']);
+
+// The key of one who is named in this request and is not of this world, or null.
+export function notOfThisWorld(body, lore) {
+  const refused = lore === 'sky' ? NOT_IN_SKY : ONLY_IN_SKY;
+  let found = null;
+  const walk = (value, depth) => {
+    if (found || depth > 6 || !value || typeof value !== 'object') return;
+    for (const [key, v] of Array.isArray(value) ? value.entries() : Object.entries(value)) {
+      if (typeof v === 'string') {
+        if (WHO.has(key) && refused.has(v)) found = v;
+      } else if (Array.isArray(v) && WHO_LISTS.has(key)) {
+        const hit = v.find((x) => typeof x === 'string' && refused.has(x));
+        if (hit) found = hit;
+        else walk(v, depth + 1);
+      } else walk(v, depth + 1);
+      if (found) return;
+    }
+  };
+  walk(body, 0);
+  return found;
+}

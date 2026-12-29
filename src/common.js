@@ -12,6 +12,7 @@ import { npcReplyTool } from './errands.js';
 import { nightTool } from './nights.js';
 import { pageTool } from './book.js';
 import { tellingTool } from './telling.js';
+import { loreOf, toSky, deep, toolsForSky, fromSky } from './lore.js';
 
 const CLAUDE_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = 'claude-haiku-5-5';
@@ -33,6 +34,7 @@ const ROOM_FOR_ANSWER = 1000;
 // keeps the tools and the world book together in its short-lived copy, so a
 // different list for each kind of call would mean paying full price three times.
 const TOOLS = [npcActTool(), memoryTool(), npcThinkTool(), nightTool(), pageTool(), tellingTool(), npcReplyTool()];
+let skyTools = null; // (the same tools in a sky world's words, made the first time one is asked for: lore.js)
 
 const JSON_HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -253,15 +255,23 @@ export async function takeAllowance(env, key, { daily, cooldownMs = 0 }) {
 //
 // only: a tool that is not among the shared ones, sent alone (its form is then never part of any other call).
 // model: another model than the one the rest of the game uses, for this call. spent: an object that is given what the call cost.
-export async function askCharacter(env, { npc, messages, tool, purpose, room = ROOM_FOR_ANSWER, only = null, model = null, spent = null }) {
+// world: the id of the world the character lives in. It decides the lore (lore.js), so no call is made without it:
+// a call that did not say would be given the ordinary book, in a sky world too.
+export async function askCharacter(env, { npc, world, messages, tool, purpose, room = ROOM_FOR_ANSWER, only = null, model = null, spent = null }) {
+  if (typeof world !== 'string' || world === '') {
+    console.error('askCharacter without a world', purpose);
+    return null;
+  }
+  const sky = loreOf(world) === 'sky';
+  if (sky) skyTools ||= toolsForSky(TOOLS);
   const usual = env.CLAUDE_MODEL || DEFAULT_MODEL;
   const slow = model !== null && model !== usual && !canBeMade(model);
   const response = await callClaude(env, {
     model: model || usual,
     max_tokens: slow ? room + ROOM_TO_THINK : room,
-    system: buildSystem({ name: npc.name, kind: npc.kind, core: JSON.parse(npc.core) }, { rating: env.CONTENT_RATING }),
-    messages,
-    tools: only ? [only] : TOOLS,
+    system: buildSystem({ name: npc.name, kind: npc.kind, core: JSON.parse(npc.core) }, { rating: env.CONTENT_RATING, lore: sky ? 'sky' : '' }),
+    messages: sky ? deep(messages, toSky) : messages,
+    tools: sky ? (only ? toolsForSky([only]) : skyTools) : (only ? [only] : TOOLS),
     tool_choice: slow ? { type: 'auto' } : { type: 'tool', name: tool },
   }, slow ? SLOW_TIMEOUT_MS : CLAUDE_TIMEOUT_MS);
   if (!response) return null;
@@ -275,7 +285,8 @@ export async function askCharacter(env, { npc, messages, tool, purpose, room = R
     console.error('claude stopped early', purpose, response.stop_reason, `output_tokens=${response.usage && response.usage.output_tokens}`, `blocks=${written}`);
     return null;
   }
-  return readToolInput(response, tool);
+  const input = readToolInput(response, tool);
+  return sky ? fromSky(input) : input;
 }
 
 // True once the whole month's money is spent. Thinking stops earlier than this

@@ -235,6 +235,11 @@ export const POWERS = {
   boltward: ['wonder', 8, 'hung a bolt of lightning in the air over {whom}, to strike whoever lays a hand there', 'with lightning that hung waiting'],
   hammerdoor: ['kindness', 8, 'hallowed a home for the night with the mark of a hammer over the door, for the sake of {whom}'],
   kettle: ['kindness', 8, 'set a kettle of meat over a fire before {whom}, enough for everyone near'],
+  // The sky god: the player's own god shape in a True Sky God save (lore.js). The key "sky" is refused in any other world,
+  // so these are never seen there. Words by the story's own thread, 29 Dec 2026.
+  sky_elding: ['wonder', 9, 'threw blue-white lightning from the bare hand at {whom}', 'with lightning from the hand'],
+  sky_thrumu: ['wonder', 8, 'clapped the hands together, and the clap was thunder that threw everyone near to the ground'],
+  sky_sjon: ['wonder', 7, 'looked up, and the eyes shone like a clear noon sky; what was hidden near by stood bare for all to see'],
 };
 
 // Nothing to see: the god looks, listens, knows, wards only himself, steers

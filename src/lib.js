@@ -3,7 +3,8 @@
 // What the characters know about their world is in world.js. How the villagers
 // think by themselves is in minds.js.
 
-import { WORLD_BOOK, VAMPIRE_BOOK, ROLE_KNOWLEDGE, GODS, OTHER_GODS } from './world.js';
+import { VAMPIRE_BOOK, ROLE_KNOWLEDGE, GODS, OTHER_GODS } from './world.js';
+import { bookOf, toSky, SKY_GOD } from './lore.js';
 
 // ---------------------------------------------------------------------------
 // Fixed lists. The AI can only ever pick from these. To add a new action,
@@ -72,6 +73,8 @@ export const SPEAKERS = {
       ? inOwnShape('Hel herself, who rules the dead, in her own shape', 'she', 'her')
       : inOwnShape(`${name} himself, one of the gods, in his own shape`),
   }])),
+  // (lore.js: the player in the shape of a god, in a True Sky God save only)
+  sky: { about: 'sky', line: SKY_GOD.speaker },
   // A god who answers a prayer from afar.
   odin_voice: { about: 'odin', line: voiceOf('Odin') },
   thor_voice: { about: 'thor', line: voiceOf('Thor') },
@@ -90,6 +93,7 @@ const SHE = new Set(['freyja', 'hel']);
 export function presenceOf(id) {
   if (id === 'wanderer') return 'an old wanderer in a dark blue cloak and a broad hat, with one eye. A stranger: you do not know who he is';
   if (id === 'rig') return 'an old man from the road, strong and straight for his years. A stranger: you do not know who he is';
+  if (id === 'sky') return SKY_GOD.presence;
   const name = Object.hasOwn(GODS, id) ? GODS[id] : OTHER_GODS[id];
   return SHE.has(id)
     ? `${name} herself, the goddess, in her own shape. No human: you know at once who she is`
@@ -393,14 +397,16 @@ const TONE_RULES = {
 //      only if it is the same to the letter. Never put a name, a day or
 //      anything else that changes in this part.
 //   2. This one character.
-export function buildSystem(npc, { rating } = {}) {
+// lore: '' or 'sky' (lore.js). A sky world is given the sky book and the sky's words, and nothing of the ordinary book.
+export function buildSystem(npc, { rating, lore = '' } = {}) {
+  const worded = lore === 'sky' ? toSky : (text) => text;
   const toneRules = rating === 'restricted' ? TONE_RULES.restricted : TONE_RULES.all_ages;
 
   const shared = [
     'You play one character in a dark story set in Viking-age Norway. You are that character:',
     'you only know their world, and you have never heard of computers, the internet, AI, or anything modern.',
     '',
-    WORLD_BOOK,
+    bookOf(lore),
     '',
     'RULES',
     '- Always answer with the tool you are asked to use.',
@@ -458,8 +464,8 @@ export function buildSystem(npc, { rating } = {}) {
   ].join('\n');
 
   return [
-    { type: 'text', text: shared, cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: own },
+    { type: 'text', text: worded(shared), cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: worded(own) },
   ];
 }
 

@@ -252,7 +252,7 @@ export async function handleTelling(env, body, path) {
   let telling = null;
   const refusedAs = [];
   for (let attempt = 1; attempt <= 2 && !telling; attempt++) {
-    const input = await askCharacter(env, { npc: skald, messages: [{ role: 'user', content }], tool: 'npc_telling', purpose: 'telling', room: TELLING.room });
+    const input = await askCharacter(env, { npc: skald, world: sessionId, messages: [{ role: 'user', content }], tool: 'npc_telling', purpose: 'telling', room: TELLING.room });
     telling = sanitizeTelling(input);
     if (!telling) {
       refusedAs.push(tellingShape(input));

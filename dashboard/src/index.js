@@ -18,8 +18,13 @@ const ROBLOX_ID = /^\d{1,19}$/;
 
 // Which of the player's saves a world is. The game names a world "s_<player>" for the first save and "s_<player>_<n>" for
 // later ones; "_0" is the scratch world it uses when it could not read which save the player was in. '' for any other name.
+// A world whose name ends "_sky" is a True Sky God save: its villagers are told another world book (src/lore.js in the
+// backend, which reads the same ending; test/dashboard.test.js holds the two together). '' for the ordinary book.
+export const loreOf = (sessionId) => (String(sessionId).endsWith('_sky') ? 'sky' : '');
+const LORE_NAMES = { sky: 'Himmelgud-soga' };
+
 export function saveOf(sessionId, playerId) {
-  const id = String(sessionId), base = `s_${playerId}`;
+  const id = String(sessionId).replace(/_sky$/, ''), base = `s_${playerId}`;
   if (id === base) return 'Save 1';
   if (!id.startsWith(base + '_')) return '';
   const n = id.slice(base.length + 1);
@@ -252,7 +257,7 @@ async function overview(env) {
       <tr><th>Spelar</th><th>Save</th><th>Sist aktiv</th><th>NPC-ar</th><th>Minne</th><th>Starta</th><th>Status</th></tr>
       ${sessions.map((s) => html`<tr>
         <td><a href="/s/${encodeURIComponent(s.id)}">${playerLabel(s.player_id, names)}</a></td>
-        <td>${saveOf(s.id, s.player_id) || html`<span class="dim">–</span>`}</td>
+        <td>${saveOf(s.id, s.player_id) || html`<span class="dim">–</span>`}${loreOf(s.id) ? html` <span class="tag">${LORE_NAMES[loreOf(s.id)]}</span>` : ''}</td>
         <td>${ago(s.last_seen, now)}</td>
         <td>${s.npc_count}</td>
         <td>${s.memory_count}</td>
@@ -601,7 +606,7 @@ async function sessionPage(env, sessionId) {
   const body = html`
     <p><a href="/">← Oversikt</a></p>
     <h1>${playerLabel(session.player_id, names)}</h1>
-    <p class="dim">${saveOf(session.id, session.player_id) ? `${saveOf(session.id, session.player_id)} · ` : ''}Verd ${session.id} · starta ${when(session.created_at)} · sist aktiv ${ago(session.last_seen)}${session.ended_at ? raw(` · avslutta ${esc(when(session.ended_at))}`) : ''}</p>
+    <p class="dim">${saveOf(session.id, session.player_id) ? `${saveOf(session.id, session.player_id)} · ` : ''}Verd ${session.id} · ${loreOf(session.id) ? 'lore: Himmelgud-soga (eiga verdsbok, aldri blanda med den vanlege)' : 'lore: den vanlege verdsboka'} · starta ${when(session.created_at)} · sist aktiv ${ago(session.last_seen)}${session.ended_at ? raw(` · avslutta ${esc(when(session.ended_at))}`) : ''}</p>
     ${waiting > 0 ? html`<p><span class="tag game">${waiting} ${waiting === 1 ? 'bøn' : 'bøner'} ventar på svar</span> <span class="dim">Ein gud svarar i spelet med tasten I.</span></p>` : ''}
     <h2>Kva bygda meiner</h2>
     <table>
