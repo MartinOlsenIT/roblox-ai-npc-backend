@@ -30,7 +30,8 @@ import {
   worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement, goneStatement,
   gatheringStatements, dropGathering, GATHER_OPEN_DAYS,
 } from './world-routes.js';
-import { gatheringDue, gatherLines, toGathering, VERDICTS } from './gatherings.js';
+import { gatheringDue, gatherLines, toGathering, VERDICTS, GATHER } from './gatherings.js';
+import { feudOf, feudLines, markDeadly, killingToJudge, accusedLines, toDead, NO_FEUD } from './feuds.js';
 import { BOOK, keeperOf, partOf, pageDue, pickEvents, buildPageContent, sanitizePage } from './book.js';
 import { worldLines, shakenByNews, villageLines, PLACES_KEPT } from './news.js';
 
@@ -122,7 +123,7 @@ export async function handleThink(env, body, path, ctx) {
 
   const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, viewRows, gatherRows, buriedRows, errandRows] = (await env.DB.batch([
     env.DB.prepare(
-      `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
+      `SELECT id, source, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
     ).bind(sessionId, npcId),
     env.DB.prepare('SELECT mood, thought FROM minds WHERE session_id = ? AND npc_id = ? AND updated_at > ?')
@@ -184,9 +185,14 @@ export async function handleThink(env, body, path, ctx) {
   }
   // Only for a game that holds them (scene.gatherings): another game is told of none and none is called.
   if (!scene.gatherings) gathering = null;
+  // Murder among the villagers (feuds.js), only for a game whose villagers can kill and stand before the thing (scene.feuds).
+  const feudNow = Date.now();
+  const dead = goneRows.map(toDead);
+  const living = npcRows.map((r) => r.npc_id).filter((id) => !dead.some((d) => d.npcId === id));
+  const toJudge = scene.feuds ? killingToJudge({ dead, past, living, now: feudNow }) : null;
   if (!gathering && scene.gatherings) {
     const due = gatheringDue({
-      standing, visitor, today: scene.gameDay, past, lastWrong: view.wrong,
+      standing, visitor, today: scene.gameDay, past, lastWrong: view.wrong, killer: toJudge ? toJudge.killer : null,
       gone: buriedRows.map((r) => ({ npcId: r.npc_id, gameDay: r.game_day })),
     });
     if (due) {
@@ -198,6 +204,19 @@ export async function handleThink(env, body, path, ctx) {
     }
   }
   const lastThing = past.find((g) => g.kind === 'thing' && g.state === 'over' && VERDICTS.includes(g.verdict)) || null;
+  // Whom this one hates enough to kill, from their own memories. Nobody strikes anybody at a gathering.
+  const feud = scene.feuds && !scene.gathering
+    ? feudOf({ rows: memoryRows, self: npcId, dead, past: gathering && !past.includes(gathering) ? [gathering, ...past] : past, living, now: feudNow })
+    : NO_FEUD;
+  const nameOf = namer({ playerId, names });
+  // A villager stands before the thing only for a killing: the words for it, and the lines for the one who is judged.
+  const thingLines = (g, there) => {
+    if (!g) return [];
+    if (g.kind !== 'thing' || !Object.hasOwn(names, g.about)) return gatherLines(g, { who: nameOf(g.about), there, today: scene.gameDay });
+    const victim = toJudge && toJudge.killer === g.about ? nameOf(toJudge.victim) : '';
+    if (g.about === npcId) return accusedLines(g, { there, victim, verdictFresh: scene.gameDay - g.gameDay <= GATHER.told });
+    return gatherLines(g, { who: nameOf(g.about), there, today: scene.gameDay, why: victim ? `for the killing of ${victim}` : 'for a killing' });
+  };
   const canPray = mayPray({
     lastPrayerDay: prayerRows.length ? prayerRows[0].game_day : null, gameDay: scene.gameDay, sights: scene.sights,
     shaken: shakenByNews(news, scene.gameDay),
@@ -233,8 +252,9 @@ export async function handleThink(env, body, path, ctx) {
             here: scene.people.includes(visitor) || (scene.sees || []).includes(visitor),
             outlawed: Boolean(lastThing && lastThing.about === visitor && lastThing.verdict === 'outlawed'),
           }),
-          ...gatherLines(lastThing, { who: namer({ playerId, names })(lastThing ? lastThing.about : ''), today: scene.gameDay }),
-          ...gatherLines(gathering, { who: namer({ playerId, names })(gathering ? gathering.about : ''), there: scene.gathering, today: scene.gameDay }),
+          ...thingLines(lastThing, false),
+          ...thingLines(gathering, scene.gathering),
+          ...feudLines(feud, { here: [...scene.people, ...(scene.sees || [])], nameOf, past }),
           ...errandLines(errandRows[0] ? { asker: errandRows[0].asker, steps: readKept(errandRows[0].steps) } : null, namer({ playerId, names })),
         ],
       }),
@@ -294,7 +314,6 @@ export async function handleThink(env, body, path, ctx) {
   }
   // What was done in front of them stays with them. The game may tell the same thing twice
   // (a thought that failed is asked again): the same words on the same day are one memory.
-  const nameOf = namer({ playerId, names });
   for (const sight of scene.sights) {
     const m = sight.what === 'saw_deed' || sight.what === 'was_done' ? deedMemory(sight, nameOf) : skyMemory(sight, nameOf);
     if (!m) continue;
@@ -347,7 +366,7 @@ export async function handleThink(env, body, path, ctx) {
   return json({
     mood: thought.mood,
     thought: thought.thought,
-    steps: thought.steps,
+    steps: markDeadly(thought.steps, feud),
     prayer: thought.prayer ? { id: ids.at(-1), ...thought.prayer } : null,
     hail: thought.hail,
     gasp: thought.gasp,

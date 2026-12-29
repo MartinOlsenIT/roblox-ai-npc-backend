@@ -30,6 +30,7 @@ before(async () => {
       { type: 'ESModule', path: SRC + 'auth.js' },
       { type: 'ESModule', path: SRC + 'html.js' },
       { type: 'ESModule', path: SRC + 'repute.js' },
+      { type: 'ESModule', path: SRC + 'feuds.js' },
     ],
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: 'test-db' },
@@ -425,4 +426,48 @@ test('logout clears the cookie; POST to pages is refused', async () => {
   assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
   const post = await mf.dispatchFetch(BASE + '/', { method: 'POST', redirect: 'manual', headers: { cookie: c, origin: BASE } });
   assert.equal(post.status, 405);
+});
+
+const backendFeuds = await import('../../src/feuds.js').catch(() => null);
+
+test('the dashboard reckons a killing hatred the way the backend does', { skip: backendFeuds ? false : 'the backend is not beside this folder' }, async () => {
+  const { hatreds, HATE } = await import('../src/feuds.js');
+  for (const key of ['heavy', 'one', 'sum', 'lullMs', 'openMs']) assert.equal(HATE[key], backendFeuds.HATE[key], key);
+  const moods = ['grateful', 'loyal', 'afraid', 'angry', 'betrayed', 'calm'];
+  const verdicts = ['outlawed', 'fined', 'cleared', ''];
+  const ids = ['a', 'b', 'c', 'd', 'x', 'y'];
+  const living = ['a', 'b', 'c', 'd'];
+  const now = 100_000_000;
+  let seed = 11;
+  // (the high bits: the low ones of this generator repeat too soon)
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+  let some = 0;
+  for (let round = 0; round < 400; round += 1) {
+    const rows = Array.from({ length: rnd(14) }, () => ({ source: rnd(8) ? 'game' : 'chat', about: ids[rnd(6)], mood: moods[rnd(6)], importance: 6 + rnd(5) }));
+    const dead = Array.from({ length: rnd(3) }, (_, i) => ({ npcId: ['x', 'y'][i], how: rnd(2) ? 'killed' : 'age', killer: rnd(3) ? ids[rnd(6)] : '', at: now - rnd(12) * 10 * 60 * 1000 }));
+    const past = Array.from({ length: rnd(4) }, (_, i) => ({ kind: rnd(4) ? 'thing' : 'feast', about: ids[rnd(6)], state: rnd(5) ? 'over' : 'called', verdict: verdicts[rnd(4)], at: now - i * 9 * 60 * 1000 - rnd(9) * 60 * 1000 }));
+    const mine = hatreds({ rows, self: 'a', dead, past, living, now });
+    const theirs = backendFeuds.feudOf({ rows, self: 'a', dead, past, living, now });
+    assert.deepEqual(mine.filter((f) => f.state === 'free').map((f) => f.about), theirs.deadly, `round ${round}`);
+    assert.deepEqual(Object.fromEntries(mine.filter((f) => f.state !== 'free').map((f) => [f.about, f.state])), theirs.held, `round ${round}`);
+    some += mine.length;
+  }
+  assert.ok(some > 40, `only ${some} hatreds in the rounds: the test tries too little`);
+});
+
+test('session page shows who hates whom enough to kill', async () => {
+  let body = await (await get('/s/s_1234567890', { cookie: await cookie() })).text();
+  assert.doesNotMatch(body, /Blodhemn/);
+  const now = Date.now();
+  await db.batch([
+    db.prepare("INSERT INTO npcs (session_id, npc_id, name, kind, core, created_at) VALUES ('s_1234567890', 'villager_Ragna', 'Ragna', 'mortal', '{}', ?)").bind(now),
+    db.prepare(`INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+                VALUES ('s_1234567890', 'villager_Ragna', 'game', 'villager_Lucia', 'done_to_me', 'angry', 10, 'She killed my father.', 9, ?)`).bind(now),
+    // (what was only said in a talk is never cause to kill)
+    db.prepare(`INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+                VALUES ('s_1234567890', 'villager_Lucia', 'chat', 'villager_Ragna', 'threat', 'angry', 10, 'They say she is a thief.', 9, ?)`).bind(now),
+  ]);
+  body = await (await get('/s/s_1234567890', { cookie: await cookie() })).text();
+  assert.match(body, /Blodhemn: hat som kan drepe \(1\)/);
+  assert.match(body, /<td>Ragna<\/td>\s*<td>Lucia &lt;script&gt;[^<]*<\/td>\s*<td>10<\/td>\s*<td>10<\/td>\s*<td><span class="tag game">ingenting: kan drepe når dei møtest<\/span><\/td>/);
 });

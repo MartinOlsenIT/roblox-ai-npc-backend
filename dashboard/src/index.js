@@ -10,6 +10,7 @@
 import { checkPassword, clearSessionCookie, isLoggedIn, makeSessionCookie, passwordIsUsable } from './auth.js';
 import { CSS, SECURITY_HEADERS, ago, esc, html, page, raw, when } from './html.js';
 import { REPUTE, STANDING_WORDS, standingOf } from './repute.js';
+import { HATE, hatreds, isOutlaw } from './feuds.js';
 
 const SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const KIND = /^[a-z_]{1,40}$/;
@@ -454,7 +455,7 @@ async function sessionPage(env, sessionId) {
     ).bind(sessionId).all(),
     env.DB.prepare('SELECT npc_id, speaker FROM talks WHERE session_id = ?').bind(sessionId).all(),
     env.DB.prepare('SELECT npc_id, about, belief, mood, game_day FROM beliefs WHERE session_id = ? ORDER BY game_day DESC, updated_at DESC').bind(sessionId).all().catch(none),
-    env.DB.prepare('SELECT id, kind, about, game_day, state, verdict, present FROM gatherings WHERE session_id = ? ORDER BY id DESC LIMIT 100').bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT id, kind, about, game_day, state, verdict, present, created_at FROM gatherings WHERE session_id = ? ORDER BY id DESC LIMIT 100').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT npc_id, game_day FROM gone WHERE session_id = ?').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT kind, title, text, place, weight, far, game_day FROM happenings WHERE session_id = ? ORDER BY id DESC LIMIT 60').bind(sessionId).all().catch(none),
     env.DB.prepare("SELECT npc_id, keeper, part, title, text, game_day FROM pages WHERE session_id = ? AND text != '' ORDER BY id DESC LIMIT 200").bind(sessionId).all().catch(none),
@@ -465,7 +466,7 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare('SELECT e.npc_id, e.game_day, e.title, e.blurb, e.shape, e.model, e.state, e.why, e.micro_usd, x.state AS end_state, x.option AS end_option, x.parts AS end_parts FROM story_errands e LEFT JOIN story_errand_ends x ON x.errand_id = e.id WHERE e.session_id = ? ORDER BY e.id DESC LIMIT 40').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT part, game_day, state FROM village WHERE session_id = ?').bind(sessionId).all().catch(none),
     env.DB.prepare(
-      `SELECT npc_id, name, game_day, how, killer, thing, age, kind, forgot, mourners, heirs FROM deaths
+      `SELECT npc_id, name, game_day, how, killer, thing, age, kind, forgot, mourners, heirs, created_at FROM deaths
        WHERE session_id = ? ORDER BY game_day DESC, created_at DESC LIMIT 200`,
     ).bind(sessionId).all().catch(none),
   ]);
@@ -499,6 +500,13 @@ async function sessionPage(env, sessionId) {
   const waiting = prayers.results.filter((p) => p.answer === null).length;
   const heldBy = byNpc(held.results);
   const goneOn = new Map(gone.results.map((g) => [g.npc_id, g.game_day]));
+  // Whom each living villager hates enough to kill (the backend's feuds.js; it looks at the newest eight gatherings).
+  const livingIds = npcs.results.map((n) => n.npc_id).filter((id) => !goneOn.has(id));
+  const feudPast = gatherings.results.slice(0, 8).map((g) => ({ kind: g.kind, about: g.about, state: g.state, verdict: g.verdict || '', at: g.created_at }));
+  const feudDead = deaths.results.filter((d) => goneOn.has(d.npc_id)).map((d) => ({ npcId: d.npc_id, how: d.how, killer: d.killer || '', at: d.created_at }));
+  const feuds = livingIds.flatMap((npcId) => hatreds({
+    rows: memories.results.filter((m) => m.npc_id === npcId), self: npcId, dead: feudDead, past: feudPast, living: livingIds, now: Date.now(),
+  }).map((f) => ({ npcId, ...f, outlaw: isOutlaw(feudPast, f.about) })));
   const diedOf = new Map(deaths.results.map((d) => [d.npc_id, d]));
 
   // How the village as a whole looks at the player, and at any god or stranger it remembers.
@@ -630,6 +638,18 @@ async function sessionPage(env, sessionId) {
       </tr>`)}
     </table>
     <p class="dim">Når nokon døyr, blir alt den døde sjølv hugsa og tenkte sletta. Det andre hugsar om den døde blir verande, og familie og vener får eit minne om dødsfallet og årsaka. Ein vampyr sitt barn av blodet arvar nokre få av dei tyngste minna.</p>` : ''}
+    ${feuds.length > 0 ? html`<h2>Blodhemn: hat som kan drepe (${feuds.length})</h2>
+    <table>
+      <tr><th>Kven</th><th>Hatar</th><th>Tyngste urett</th><th>Sum av tunge urettar</th><th>Kva som held handa</th></tr>
+      ${feuds.map((f) => html`<tr>
+        <td>${whoIs(f.npcId)}</td>
+        <td>${whoIs(f.about)}${f.outlaw ? html` <span class="tag">fredlaus</span>` : ''}</td>
+        <td>${f.most}</td>
+        <td>${f.sum}</td>
+        <td>${f.state === 'thing' ? 'ventar på dommen frå tinget' : f.state === 'lull' ? 'det er nett drepe nokon: bygda er på vakt' : html`<span class="tag game">ingenting: kan drepe når dei møtest</span>`}</td>
+      </tr>`)}
+    </table>
+    <p class="dim">Ein bygdebuar kan berre drepe ein annan når eigne minne frå spelet (aldri frå prat) ber ein urett med tyngd ${HATE.one}, til dømes at den andre drap ein av familien, eller tunge urettar (${HATE.heavy} eller meir) som til saman når ${HATE.sum}. AI-en vel sjølv om han går til åtak. Tinget dømmer drapsmannen: bot eller frikjenning kjøler hatet, ein fredlaus kan drepast utan dom. Rekna frå dei ${memories.results.length} nyaste minna i verda.</p>` : ''}
     ${works.length + couples.length + young.length + grownUp.length > 0 ? html`<h2>Bygda byggjer og veks</h2>
     ${works.length > 0 ? html`<h3>Det byggjarane har reist (${works.length})</h3>
     <table>

@@ -221,6 +221,7 @@ export function validateThinkRequest(body) {
   if (scene.acts !== undefined && typeof scene.acts !== 'boolean') return fail('bad acts');
   if (scene.gathering !== undefined && typeof scene.gathering !== 'boolean') return fail('bad gathering');
   if (scene.gatherings !== undefined && typeof scene.gatherings !== 'boolean') return fail('bad gatherings');
+  if (scene.feuds !== undefined && typeof scene.feuds !== 'boolean') return fail('bad feuds');
 
   return {
     ok: true,
@@ -244,6 +245,8 @@ export function validateThinkRequest(body) {
         gathering: scene.gathering === true,
         // The game can bring the villagers together. Without this nothing is called: they would talk of a thing that never meets.
         gatherings: scene.gatherings === true,
+        // A game whose villagers can kill each other with a weapon, and stand before the thing for it (feuds.js).
+        feuds: scene.feuds === true,
       },
     },
   };
@@ -423,7 +426,7 @@ export function npcThinkTool() {
                 type: 'string',
                 enum: STEPS,
                 description: 'watch: stand and look. talk_to: go over and speak. kneel: go down on your knees where you stand. ' +
-                  'flee: run from what frightens you. attack: go at somebody with fists or whatever is at hand, only when rage or duty is stronger than your fear; most people never do. ' +
+                  'flee: run from what frightens you. attack: go at somebody with fists or whatever is at hand, only when rage or duty is stronger than your fear; most people never do (it kills nobody, unless you are told that your hatred of that one is the killing kind). ' +
                   'act: do the deed you name in "deed" to the one you name in "with", only when you are told you can.',
               },
               at: text('One of the places you can go to, or "here".'),

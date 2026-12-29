@@ -15,6 +15,7 @@
 import { json, badRequest, logSecurity, takeAllowance, askCharacter, monthIsSpent, WHILE_HERE } from './common.js';
 import { madeOf, namer } from './lib.js';
 import { GATHER, validateGatheringRequest, toGathering, stanceOf, verdictOf, gatherMemory, gatherNews } from './gatherings.js';
+import { HATE, accusedMemory } from './feuds.js';
 import { BOOK, toPage } from './book.js';
 import { TELLING, validateTellingRequest, buildTellingContent, sanitizeTelling, tellingShape, toTelling } from './telling.js';
 import { standingOf, reputeStatements } from './repute.js';
@@ -43,7 +44,7 @@ export function readPlaces(rows) {
 // Who is dead and buried in this world.
 // The dead of a world, with how each died where the game has said so (deaths.js).
 export const goneStatement = (env, sessionId) => env.DB.prepare(
-  `SELECT g.npc_id, g.game_day, d.how FROM gone g LEFT JOIN deaths d ON d.session_id = g.session_id AND d.npc_id = g.npc_id
+  `SELECT g.npc_id, g.game_day, d.how, d.killer, d.created_at AS died_at FROM gone g LEFT JOIN deaths d ON d.session_id = g.session_id AND d.npc_id = g.npc_id
    WHERE g.session_id = ?`,
 ).bind(sessionId);
 
@@ -335,6 +336,8 @@ export async function handleGathering(env, body, path) {
   const judged = g.kind === 'thing' && there.length > 0 ? verdictOf(Object.values(stances)) : null;
   const verdict = judged ? judged.verdict : '';
   const news = there.length > 0 ? gatherNews(g, { who, verdict }) : null;
+  const villager = g.kind === 'thing' && Object.hasOwn(names, g.about);
+  const mine = accusedMemory(verdict);
   const stamp = Date.now();
   const done = await env.DB.batch([
     env.DB.prepare("UPDATE gatherings SET state = 'over', verdict = ?, present = ? WHERE session_id = ? AND id = ? AND state = 'called' RETURNING id")
@@ -349,6 +352,16 @@ export async function handleGathering(env, body, path) {
     ...(news ? [env.DB.prepare(
       `INSERT INTO happenings (session_id, kind, title, text, place, weight, far, game_day, created_at) VALUES (?, ?, ?, ?, '', ?, 0, ?, ?)`,
     ).bind(sessionId, news.kind, news.title.slice(0, NEWS_LIMITS.title), news.text.slice(0, NEWS_LIMITS.text), news.weight, gameDay, stamp)] : []),
+    // A villager who was judged (for a killing: feuds.js) keeps the verdict, whether they stood there or not.
+    ...(villager && judged ? [env.DB.prepare(
+      `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+       SELECT ?, ?, 'game', ?, 'gathering', ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM npcs WHERE session_id = ? AND npc_id = ?)
+         AND NOT EXISTS (SELECT 1 FROM gone WHERE session_id = ? AND npc_id = ?)`,
+    ).bind(sessionId, g.about, g.about, mine.mood, mine.importance, mine.note, gameDay, stamp, sessionId, g.about, sessionId, g.about)] : []),
+    // Amends are paid, or no guilt was found: the law has spoken, and the kin's killing rage cools into grief. (An outlaw is still hated.)
+    ...(villager && judged && judged.verdict !== 'outlawed' ? [env.DB.prepare(
+      `UPDATE memories SET mood = 'sad' WHERE session_id = ? AND about = ? AND source = 'game' AND event_type = 'done_to_me' AND mood = 'angry' AND importance >= ?`,
+    ).bind(sessionId, g.about, HATE.one)] : []),
   ]);
   if (done[0].results.length === 0) return json({ ok: true, kind: g.kind, verdict: null, again: true });
   return json({

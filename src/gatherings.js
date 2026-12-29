@@ -23,10 +23,12 @@ export const GATHER = {
 // What there is cause for now. gone: [{ npcId, gameDay }] (the buried); past: gatherings, newest first.
 // lastWrong: when the newest wrong was seen (ms), at: when a gathering was called (ms).
 // Returns { kind, about } or null. One at a time: the caller asks only when none is open.
-export function gatheringDue({ standing, visitor, today, gone = [], past = [], lastWrong = null }) {
+// killer: a villager who has killed and is not yet judged (feuds.js). That comes before the newcomer's case.
+export function gatheringDue({ standing, visitor, today, gone = [], past = [], lastWrong = null, killer = null }) {
   const held = (kind, about, days) => past.some((g) => g.kind === kind && g.about === about && today - g.gameDay < days);
   const grave = gone.find((d) => today - d.gameDay <= 1 && d.gameDay <= today && !past.some((g) => g.kind === 'burial' && g.about === d.npcId));
   if (grave) return { kind: 'burial', about: grave.npcId };
+  if (killer) return { kind: 'thing', about: killer };
   if (!standing || !visitor) return null;
   // A god is not summoned before the thing. The old men from the road are strangers like any other.
   // One the thing has judged is not judged again for the same old deeds: only for a wrong done since. (The verdict itself keeps them hated.)
@@ -65,16 +67,17 @@ export function verdictOf(stances) {
 }
 
 // What a villager is told. g: { kind, about, gameDay, state, verdict }; who: the name they use; there: they stand in it now.
-export function gatherLines(g, { who, there, today }) {
+// why: what they are judged for, in the game's own words (a killing); otherwise what they have done here.
+export function gatherLines(g, { who, there, today, why = 'for what they have done here' }) {
   if (!g) return [];
   if (g.state === 'called') {
     if (g.kind === 'thing') {
       return there ? [
-        `You are at the thing. The village has come together to judge ${who} for what they have done here, and you stand among the others.`,
+        `You are at the thing. The village has come together to judge ${who} ${why}, and you stand among the others.`,
         'This is the place for it: say out loud what you saw with your own eyes and what you think should be done (talk_to one who stands close by; ' +
         'your words are heard by all). One who saw nothing says so, or holds their peace. Nobody strikes anybody at the thing. ' +
         'The verdict will be what most of those who stand here hold: outlawry, amends, or no guilt.', '',
-      ] : [`A thing has been called: the village is to meet and judge ${who} for what they have done here. People are on their way, and it is what everybody talks about.`, ''];
+      ] : [`A thing has been called: the village is to meet and judge ${who} ${why}. People are on their way, and it is what everybody talks about.`, ''];
     }
     if (g.kind === 'burial') {
       return there ? [
