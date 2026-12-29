@@ -39,6 +39,8 @@ import {
   reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, keptStatement, WHILE_HERE,
 } from './common.js';
 import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
+import { farLines, FARS } from './voices.js';
+import { handleVoice } from './voice-routes.js';
 import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine, regardUpsert, boundLines } from './errands.js';
 import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
@@ -122,6 +124,7 @@ const GAME_ROUTES = {
   '/npc/gone': handleGone,
   '/npc/died': handleDied, // (deaths.js: one is dead: their own memories go, their kin remember)
   '/npc/raised': handleRaised, // (deaths.js: a god called back one whose death was still held)
+  '/god/voice': handleVoice, // (voices.js: a god speaks inside one head or many, or in a dream)
   '/world/gathering': handleGathering,
   '/world/book': handleBook,
   '/world/telling': handleTelling,
@@ -308,7 +311,7 @@ async function handleMessage(env, body, path) {
         made: madeOf(JSON.parse(npc.core)),
         names,
         plan: doing.plan ? planLines({ scene: planScene, playerId, who: aboutId, folk }) : null,
-        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound)],
+        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound), ...farLines(FARS.includes(body.scene.far) ? body.scene.far : '')],
         beliefs: [
           ...beliefLines(
             pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),

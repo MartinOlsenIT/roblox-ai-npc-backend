@@ -22,6 +22,7 @@ import {
 } from './minds.js';
 import { deedMemory } from './deeds.js';
 import { skyMemory } from './minds.js';
+import { voicesIn } from './voices.js';
 import { ERRAND, errandLines, errandMemory, readKept, validateErrandReport, errandRegard, movedRegard, regardUpsert } from './errands.js';
 import { standingOf, reputeLines, villageView, viewKey } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
@@ -243,6 +244,8 @@ export async function handleThink(env, body, path, ctx) {
           .map((p) => ({ god: p.god, kind: p.kind, gameDay: p.game_day })),
         canPray,
         spokeLately,
+        // (what a god said inside their head or in a dream, for the sight "heard_voice": read from the memories in hand)
+        voices: scene.sights.some((x) => x.what === 'heard_voice') ? voicesIn(memoryRows) : {},
         world: [
           // (the places are in the scene already: here only who is who)
           ...villageLines({ people: otherPeople(npcRows, npcId, goneRows, scene.gameDay) }),

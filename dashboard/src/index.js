@@ -481,6 +481,8 @@ async function sessionPage(env, sessionId) {
   // Villagers speak of each other and of the player by id; the page says who.
   const villagerNames = new Map(npcs.results.map((n) => [n.npc_id, n.name]));
   const whoIs = (id) => (String(id) === String(session.player_id) ? 'spelaren' : villagerNames.get(id) || id);
+  // (voices.js i backend: det ein gud sa i hovudet på nokon eller i ein draum, dei 40 nyaste)
+  const voices = memories.results.filter((m) => m.source === 'chat' && (m.event_type === 'god_voice' || m.event_type === 'god_dream')).slice(0, 40);
 
   const byNpc = (rows) => {
     const map = new Map();
@@ -623,6 +625,18 @@ async function sessionPage(env, sessionId) {
         <td>${g.state === 'called' ? html`<span class="tag game">kalla saman</span>` : g.present > 0 ? html`<span class="tag">halden</span>` : html`<span class="dim">ikkje halden</span>`}</td>
         <td>${g.verdict ? html`<span class="tag">${VERDICT_WORDS[g.verdict] || g.verdict}</span>` : ''}</td>
         <td>${g.present}</td>
+      </tr>`)}
+    </table>` : ''}
+    ${voices.length > 0 ? html`<h2>Gudens røyst og draumar (${voices.length})</h2>
+    <p class="dim">Ein gud har tala i hovudet på bygdefolk eller kome i ein draum. Orda er det spelaren skreiv, så dei er lagra som chat og forsvinn med chatminna når økta er over. Kvar som høyrde det, tenkjer over det i neste tanke og kan lyde, knele, fortelje det vidare eller be.</p>
+    <table>
+      <tr><th>Dag</th><th>Kven høyrde</th><th>Gud</th><th>Korleis</th><th>Det dei hugsar</th></tr>
+      ${voices.map((m) => html`<tr>
+        <td>${m.game_day}</td>
+        <td>${whoIs(m.npc_id)}</td>
+        <td>${m.about}</td>
+        <td><span class="tag">${m.event_type === 'god_dream' ? 'draum' : 'røyst i hovudet'}</span></td>
+        <td class="text">${m.note}</td>
       </tr>`)}
     </table>` : ''}
     ${deaths.results.length > 0 ? html`<h2>Dei døde (${deaths.results.length})</h2>

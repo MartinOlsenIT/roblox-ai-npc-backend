@@ -113,6 +113,7 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 | `/npc/errand` | What a villager said in a talk that they would do is done, came to nothing, or the other never came | No |
 | `/npc/died` | Somebody is dead: their own memories and thoughts go, their kin and those who knew them remember the death | No |
 | `/npc/raised` | A god called back one whose death is still held (`hold` on `/npc/died`): the death is taken back, and they and their kin remember it | No |
+| `/god/voice` | A god speaks inside one head or many, or comes in a dream: each who hears remembers the words at once, and thinks them over in the next thought | No |
 | `/session/end` | The player leaves | No |
 | `/session/forget` | The player deleted that save in the game: its whole world goes. Cannot be undone | No |
 | `/world/event` | Something happened that people talk about (a god seen, a body found, a far-off king dead) | No |
@@ -218,6 +219,15 @@ points to real people and places instead of making some up.
 `/npc/gone` (`npcId`, `gameDay`) says that a villager is dead and buried. They stay on
 the others' list, marked as such, and nothing of theirs is deleted. Registering the
 same id again takes the mark away.
+
+A god's voice: `POST /god/voice` (`god`, `how`: `mind` or `dream`, `to`: a list of villager ids or `"all"`, `words`,
+`gameDay`, and if the game knows them `from`, the key of the place where the god stood, and `awake: true` for a dream sent by day).
+The words are what the player typed, so they are kept as chat is kept (a `chat` memory of weight 9, gone with the chat memories
+when the session ends) and never stand in a sight or in the news. No AI is asked: the game then tells the villager's next thought the
+sight `{ what: 'heard_voice', who, how }`, and the thought reads the words from the memories it has in hand and is told to decide
+whether to obey (a place to come to is the step `watch` at that place). Heard by five or more, the village speaks of it (news of
+kind `omen`, once a game day for each god and way). Answer: `{ ok, told, heard: [ids], many }`. A talk from afar sends
+`scene.far` (`mind` or `dream`) on `/npc/message`.
 
 Anything new in the game can be noticed: a sight `{ what: 'noticed', tip, who?, weight? }` in a thought's
 `scene.sights` tells the villager "You notice: <tip>" in the thought that is asked anyway (no AI call of

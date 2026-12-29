@@ -317,6 +317,22 @@ test('session page shows what the village has built, its couples and its childre
   assert.doesNotMatch(body, /<script>alert/);
 });
 
+test('session page shows what a god said inside a head or in a dream', async () => {
+  const none = await (await get('/s/s_1234567890', { cookie: await cookie() })).text();
+  assert.doesNotMatch(none, /Gudens røyst og draumar/);
+  const put = (type, note) => db.prepare(`INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
+    VALUES ('s_1234567890', 'villager_Lucia', 'chat', 'thor', ?, 'curious', 9, ?, 4, ?)`).bind(type, note, Date.now()).run();
+  await put('god_voice', 'The voice of Thor spoke inside my own head, and nobody else heard it: "Come <script>alert(1)</script>"');
+  await put('god_dream', 'Thor came to me in a dream more real than waking, and said: "Sow."');
+  const body = await (await get('/s/s_1234567890', { cookie: await cookie() })).text();
+  assert.match(body, /Gudens røyst og draumar \(2\)/);
+  assert.match(body, /<span class="tag">røyst i hovudet<\/span>/);
+  assert.match(body, /<span class="tag">draum<\/span>/);
+  assert.match(body, /and said: &quot;Sow\.&quot;/);
+  assert.doesNotMatch(body, /<script>alert\(1\)/);
+  await db.prepare("DELETE FROM memories WHERE session_id = 's_1234567890' AND event_type IN ('god_voice', 'god_dream')").run();
+});
+
 test('session page shows the dead: how each died, who did it, and what went with them', async () => {
   const body = await (await get('/s/s_1234567890', { cookie: await cookie() })).text();
   assert.match(body, /Dei døde \(3\)/);

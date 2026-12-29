@@ -492,6 +492,7 @@ const EVENT_WORDS = {
   saw_deed: '', done_to_me: '', gathering: '', asked_errand: '', errand_done: '', errand_part: '',
   kin_died: '{who} is dead.', knew_died: '{who} is dead.', from_sire: '',
   raised: '', kin_raised: '{who} lives again.', knew_raised: '{who} lives again.',
+  god_voice: '', god_dream: '', // (voices.js: the note says it all)
 };
 
 // What a memory says, without the day and the feeling.
