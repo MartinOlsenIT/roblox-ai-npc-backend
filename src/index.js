@@ -46,6 +46,7 @@ import { keeperOf, pageLines } from './book.js';
 import { standingOf, reputeLines, villageView, viewKey } from './repute.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer, handleErrand } from './mind-routes.js';
 import { handleStoryErrand, handleStoryErrandJudged, handleStoryErrandEnded } from './story-routes.js';
+import { handleSessionForget, sessionFitsPlayer } from './saves.js';
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement,
   goneStatement,
@@ -105,6 +106,7 @@ const GAME_ROUTES = {
   '/npc/end-conversation': handleEndConversation,
   '/npc/event': handleEvent,
   '/session/end': handleSessionEnd,
+  '/session/forget': handleSessionForget, // (saves.js: the player deleted that save)
   // The villagers' own lives (mind-routes.js)
   '/npc/think': handleThink,
   '/npc/told': handleTold,
@@ -174,6 +176,11 @@ async function handleRegister(env, body, path) {
   const session = await env.DB.prepare('SELECT player_id FROM sessions WHERE id = ?').bind(sessionId).first();
   if (session && session.player_id !== playerId) {
     await logSecurity(env, 'wrong_session', `register ${npcId}`, sessionId, playerId);
+    return json({ error: 'forbidden' }, 403);
+  }
+  // A new world: one named after a player ("s_<playerId>", "s_<playerId>_<save>") can only be made by that player (saves.js).
+  if (!session && !sessionFitsPlayer(sessionId, playerId)) {
+    await logSecurity(env, 'wrong_session', `register ${npcId}: a new world under another player's name`, sessionId, playerId);
     return json({ error: 'forbidden' }, 403);
   }
 

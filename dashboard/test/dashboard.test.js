@@ -190,6 +190,26 @@ test('overview shows usage, players and security events', async () => {
   assert.match(body, /@Martin/);
 });
 
+test('each of a player\'s saves is a world of its own on the overview, with its number', async () => {
+  const { saveOf } = await import('../src/index.js');
+  assert.equal(saveOf('s_1234567890', '1234567890'), 'Save 1');
+  assert.equal(saveOf('s_1234567890_3', '1234567890'), 'Save 3');
+  assert.equal(saveOf('s_1234567890_0', '1234567890'), 'Utan save (naudverd)');
+  assert.equal(saveOf('s_12345678901', '1234567890'), '');
+  assert.equal(saveOf('s_test', 'test2'), '');
+  assert.equal(saveOf(`s_1234567890_${EVIL}`, '1234567890'), '');
+
+  const now = Date.now();
+  await db.prepare('INSERT INTO sessions (id, player_id, created_at, last_seen) VALUES (?, ?, ?, ?)').bind('s_1234567890_2', '1234567890', now - 4000, now - 500).run();
+  const body = await (await get('/', { cookie: await cookie() })).text();
+  assert.match(body, /<th>Save<\/th>/);
+  assert.match(body, /\/s\/s_1234567890_2"[\s\S]*?<td>Save 2<\/td>/);
+  assert.match(body, /\/s\/s_1234567890"[\s\S]*?<td>Save 1<\/td>/);
+  const one = await (await get('/s/s_1234567890_2', { cookie: await cookie() })).text();
+  assert.match(one, /Save 2 · Verd s_1234567890_2/);
+  await db.prepare("DELETE FROM sessions WHERE id = 's_1234567890_2'").run();
+});
+
 test('all game and Roblox text is shown as plain text, never as HTML', async () => {
   const c = await cookie();
   for (const path of ['/', '/security', '/s/s_1234567890']) {

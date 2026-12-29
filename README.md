@@ -112,6 +112,7 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 | `/god/answer` | A god answered a prayer: `granted`, `sign`, `spoke`, `punished`, `refused` (heard, and told no) or `dream` | No |
 | `/npc/errand` | What a villager said in a talk that they would do is done, came to nothing, or the other never came | No |
 | `/session/end` | The player leaves | No |
+| `/session/forget` | The player deleted that save in the game: its whole world goes. Cannot be undone | No |
 | `/world/event` | Something happened that people talk about (a god seen, a body found, a far-off king dead) | No |
 | `/world/story` | The player passed a checkpoint of the story | No |
 | `/world/history` | The game wants the history of news and the story so far, for its own screens | No |
@@ -173,6 +174,21 @@ They only read. The dashboard will use them.
 | `/admin/sessions/<id>` | Every NPC in that session: core and memories |
 | `/admin/security` | The last 200 security events |
 | `/admin/spend` | What Claude has cost, day by day, and this month against the budget |
+
+## Saves: one player, several worlds
+
+A session is one save's world. The game names it `s_<playerId>` for a player's first save and `s_<playerId>_<n>` for later
+ones, and never uses a save number twice, so a deleted save cannot come back as memories in a new one. `s_<playerId>_0` is a
+scratch world the game uses when it could not read which save the player is in. Every table carries `session_id`, so nothing
+crosses from one save to another or from one player to another; `test/worker-saves.test.js` shows it through the real routes.
+
+- A new world whose id begins `s_` can only be made by the player it is named after (`sessionFitsPlayer` in `src/saves.js`).
+  Worlds from before that rule keep working.
+- `/session/forget` (`sessionId`, `playerId`) removes every row of that world and the world itself, also when it has ended. A
+  world that is not there answers `{ ok: true, found: false }`. The player's own limits (`p:<playerId>`), the owner's security
+  log and the month's spend are left. A new table with a `session_id` column must be added to `WORLD_TABLES` in
+  `src/saves.js`: a test reads `schema.sql` and fails until it is.
+- The dashboard shows which save each world is.
 
 ## The world's own memory
 

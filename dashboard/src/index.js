@@ -15,6 +15,17 @@ const SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const KIND = /^[a-z_]{1,40}$/;
 const ROBLOX_ID = /^\d{1,19}$/;
 
+// Which of the player's saves a world is. The game names a world "s_<player>" for the first save and "s_<player>_<n>" for
+// later ones; "_0" is the scratch world it uses when it could not read which save the player was in. '' for any other name.
+export function saveOf(sessionId, playerId) {
+  const id = String(sessionId), base = `s_${playerId}`;
+  if (id === base) return 'Save 1';
+  if (!id.startsWith(base + '_')) return '';
+  const n = id.slice(base.length + 1);
+  if (n === '0') return 'Utan save (naudverd)';
+  return /^\d{1,6}$/.test(n) ? `Save ${n}` : '';
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -229,7 +240,7 @@ async function overview(env) {
         <div class="bar"><span class="w${Math.round(percent / 5) * 5}"></span></div></div>
       <div class="card"><div class="num">${waitingRow ? waitingRow.n : 0}</div><div class="label">Bøner som ventar på svar frå ein gud</div></div>
       <div class="card"><div class="num">${activeRow ? activeRow.n : 0}</div><div class="label">Spelarar som har prata i dag</div></div>
-      <div class="card"><div class="num">${sessions.length}</div><div class="label">Spelar-verder (sessions)</div></div>
+      <div class="card"><div class="num">${sessions.length}</div><div class="label">Spelar-verder (ei for kvar save)</div></div>
       <div class="card"><div class="num">${memoryRow ? memoryRow.n : 0}</div><div class="label">Minne lagra hos NPC-ar (små ting dei såg gløymer dei etter to timar)</div></div>
       <div class="card"><div class="num">${securityCount ? securityCount.n : 0}</div><div class="label">Tryggleiks-hendingar siste 24 t</div></div>
     </div>
@@ -237,9 +248,10 @@ async function overview(env) {
     <h2>Spelarar</h2>
     ${sessions.length === 0 ? html`<p class="dim">Ingen spelarar enno.</p>` : html`
     <table>
-      <tr><th>Spelar</th><th>Sist aktiv</th><th>NPC-ar</th><th>Minne</th><th>Starta</th><th>Status</th></tr>
+      <tr><th>Spelar</th><th>Save</th><th>Sist aktiv</th><th>NPC-ar</th><th>Minne</th><th>Starta</th><th>Status</th></tr>
       ${sessions.map((s) => html`<tr>
         <td><a href="/s/${encodeURIComponent(s.id)}">${playerLabel(s.player_id, names)}</a></td>
+        <td>${saveOf(s.id, s.player_id) || html`<span class="dim">–</span>`}</td>
         <td>${ago(s.last_seen, now)}</td>
         <td>${s.npc_count}</td>
         <td>${s.memory_count}</td>
@@ -541,7 +553,7 @@ async function sessionPage(env, sessionId) {
   const body = html`
     <p><a href="/">← Oversikt</a></p>
     <h1>${playerLabel(session.player_id, names)}</h1>
-    <p class="dim">Verd ${session.id} · starta ${when(session.created_at)} · sist aktiv ${ago(session.last_seen)}${session.ended_at ? raw(` · avslutta ${esc(when(session.ended_at))}`) : ''}</p>
+    <p class="dim">${saveOf(session.id, session.player_id) ? `${saveOf(session.id, session.player_id)} · ` : ''}Verd ${session.id} · starta ${when(session.created_at)} · sist aktiv ${ago(session.last_seen)}${session.ended_at ? raw(` · avslutta ${esc(when(session.ended_at))}`) : ''}</p>
     ${waiting > 0 ? html`<p><span class="tag game">${waiting} ${waiting === 1 ? 'bøn' : 'bøner'} ventar på svar</span> <span class="dim">Ein gud svarar i spelet med tasten I.</span></p>` : ''}
     <h2>Kva bygda meiner</h2>
     <table>
