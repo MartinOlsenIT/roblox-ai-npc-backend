@@ -21,6 +21,11 @@ export const NIGHT_LIMITS = {
   beliefChars: 240,
   inAThought: 5,
   inATalk: 5,
+  // Small things a villager saw are forgotten in the night, once they are this old in the real world (Martin, 29 Dec 2026:
+  // "små ting kan de glømme på sånn 2 ekte verdens timer"). Small: a shove, a dance, a meal given to somebody else.
+  // What was done to themselves weighs one more, a talk is never forgotten this way, and a rumour has its own limit.
+  small: 4,
+  smallKeptMs: 2 * 60 * 60 * 1000,
 };
 
 // What a belief may be about, besides a person.

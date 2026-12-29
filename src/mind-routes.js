@@ -375,7 +375,14 @@ async function sleepOn(env, { npc, sessionId, npcId, playerId, today, memories, 
        WHERE nights.game_day < excluded.game_day
      RETURNING npc_id`,
   ).bind(sessionId, npcId, today, mark, Date.now(), sessionId).all();
-  if (due !== 'settle' || claimed.results.length === 0) return;
+  if (claimed.results.length === 0) return;
+  // The night also lets go of the small things, but only of those a night has turned over (up to the mark): what was
+  // worth keeping of them is in what they have come to hold true. What a quiet day left waits for a night that settles.
+  await env.DB.prepare(
+    "DELETE FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'game' AND importance <= ? AND created_at < ? AND id <= ?",
+  ).bind(sessionId, npcId, NIGHT_LIMITS.small, Date.now() - NIGHT_LIMITS.smallKeptMs, mark).run()
+    .catch((error) => console.error('forgetting failed', error && error.message));
+  if (due !== 'settle') return;
 
   const whom = aboutWhom({ memories: turned, beliefs, known, playerId });
   const input = await askCharacter(env, {

@@ -168,3 +168,27 @@ test('the rules of the night', () => {
   const picked = pickBeliefs([{ about: 'a', gameDay: 9 }, { about: 'b', gameDay: 2 }, { about: 'c', gameDay: 5 }], { nearIds: ['b'], limit: 2 });
   assert.deepEqual(picked.map((b) => b.about), ['b', 'a']);
 });
+
+test('small things a villager saw are forgotten in the night once they are two hours old, and nothing else is', async () => {
+  await db.prepare("DELETE FROM memories WHERE session_id = 's_4242'").run();
+  await db.prepare("DELETE FROM nights WHERE session_id = 's_4242'").run();
+  const old = Date.now() - 3 * 3600 * 1000;
+  const put = (source, importance, note, at, npc = 'villager_Ketil') => db.prepare(
+    "INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at) VALUES ('s_4242', ?, ?, '4242', 'saw_deed', 'happy', ?, ?, 20, ?)",
+  ).bind(npc, source, importance, note, at).run();
+  await put('game', 2, 'small and old', old);
+  await put('game', 4, 'small and old too', old);
+  await put('game', 3, 'small but from this hour', Date.now() - 600 * 1000);
+  await put('game', 5, 'done to me, and old', old);
+  await put('game', 9, 'heavy and old', old);
+  await put('chat', 2, 'a small talk, and old', old);
+  await put('gossip', 2, 'a small rumour, and old', old);
+  await put('game', 2, 'small and old, but another villager\'s', old, 'villager_Aud');
+  assert.equal((await think(21)).status, 200);
+  assert.ok(await until(async () => (await rows("SELECT 1 FROM memories WHERE note = 'small and old'")).length === 0));
+  assert.deepEqual((await rows("SELECT note FROM memories WHERE session_id = 's_4242' ORDER BY id")).map((m) => m.note), [
+    'small but from this hour', 'done to me, and old', 'heavy and old', 'a small talk, and old', 'a small rumour, and old', 'small and old, but another villager\'s',
+  ]);
+  // The night had them before they went: what was worth keeping is settled as what the villager holds true.
+  assert.match(nights().at(-1).messages.at(-1).content, /small and old/);
+});

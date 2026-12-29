@@ -230,7 +230,7 @@ async function overview(env) {
       <div class="card"><div class="num">${waitingRow ? waitingRow.n : 0}</div><div class="label">Bøner som ventar på svar frå ein gud</div></div>
       <div class="card"><div class="num">${activeRow ? activeRow.n : 0}</div><div class="label">Spelarar som har prata i dag</div></div>
       <div class="card"><div class="num">${sessions.length}</div><div class="label">Spelar-verder (sessions)</div></div>
-      <div class="card"><div class="num">${memoryRow ? memoryRow.n : 0}</div><div class="label">Minne lagra hos NPC-ar</div></div>
+      <div class="card"><div class="num">${memoryRow ? memoryRow.n : 0}</div><div class="label">Minne lagra hos NPC-ar (små ting dei såg gløymer dei etter to timar)</div></div>
       <div class="card"><div class="num">${securityCount ? securityCount.n : 0}</div><div class="label">Tryggleiks-hendingar siste 24 t</div></div>
     </div>
 
