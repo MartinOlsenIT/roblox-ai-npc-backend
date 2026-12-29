@@ -61,7 +61,7 @@ const world = async (name, bindings = {}) => {
     modules: workerModules,
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: name },
-    bindings: { GAME_SECRET, ADMIN_TOKEN: 'a', ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', THINK_COOLDOWN_MS: '0', CONTENT_RATING: 'restricted', ...bindings },
+    bindings: { GAME_SECRET, ADMIN_TOKEN: 'a', ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', KEPT_SECONDS: '0', THINK_COOLDOWN_MS: '0', CONTENT_RATING: 'restricted', ...bindings },
     outboundService: fake,
   }));
   const db = await mf.getD1Database('DB');

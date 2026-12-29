@@ -36,7 +36,7 @@ before(async () => {
     modules: workerModules,
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: 'test-db' },
-    bindings: { GAME_SECRET, ADMIN_TOKEN, ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', CONTENT_RATING: 'restricted' },
+    bindings: { GAME_SECRET, ADMIN_TOKEN, ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', KEPT_SECONDS: '0', CONTENT_RATING: 'restricted' },
     outboundService: fakeClaude,
   }));
   db = await mf.getD1Database('DB');

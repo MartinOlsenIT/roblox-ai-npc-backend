@@ -35,15 +35,15 @@ import {
   isGuest,
 } from './lib.js';
 import {
-  json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc,
-  reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, WHILE_HERE,
+  json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc, meteredDb,
+  reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, keptStatement, WHILE_HERE,
 } from './common.js';
 import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
 import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine, regardUpsert, boundLines } from './errands.js';
 import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
 import { keeperOf, pageLines } from './book.js';
-import { standingOf, reputeLines, reputeStatements } from './repute.js';
+import { standingOf, reputeLines, villageView, viewKey } from './repute.js';
 import { handleThink, handleTold, handlePrayers, handleAnswer, handleErrand } from './mind-routes.js';
 import { handleStoryErrand, handleStoryErrandJudged, handleStoryErrandEnded } from './story-routes.js';
 import {
@@ -66,7 +66,14 @@ const SILENT = { say: '', action: 'none', target: null };
 export default {
   async fetch(request, env, ctx) {
     try {
-      return await route(request, env, ctx);
+      if (env.D1_METER !== 'true') return await route(request, env, ctx);
+      const tally = { read: 0, written: 0, queries: 0 };
+      const response = await route(request, { ...env, DB: meteredDb(env.DB, tally) }, ctx);
+      const headers = new Headers(response.headers);
+      headers.set('x-d1-rows-read', String(tally.read));
+      headers.set('x-d1-rows-written', String(tally.written));
+      headers.set('x-d1-queries', String(tally.queries));
+      return new Response(response.body, { status: response.status, headers });
     } catch (error) {
       // Never send internal details to the caller.
       console.error('unhandled', error && error.stack ? error.stack : error);
@@ -219,7 +226,7 @@ async function handleMessage(env, body, path) {
     await env.DB.prepare('DELETE FROM turns WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).run();
   }
 
-  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows, goneRows, beliefRows, reputeRows, reputeBeliefRows, pageRow, thingRow, regardRow] = await Promise.all([
+  const [memoryRows, turnRows, mind, nameRows, toldRows, newsRows, storyRows, placeRows, goneRows, beliefRows, viewRow, pageRow, thingRow, regardRow] = await Promise.all([
     // (the list below ends with what this one has come to hold true)
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
@@ -239,7 +246,7 @@ async function handleMessage(env, body, path) {
     placesStatement(env, sessionId).all(),
     goneStatement(env, sessionId).all(),
     env.DB.prepare('SELECT about, belief, mood, game_day FROM beliefs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId).all(),
-    ...reputeStatements(env, sessionId, aboutId, scene.gameDay).map((q) => q.all()),
+    keptStatement(env, sessionId, viewKey(aboutId)).first(),
     // (a keeper of the world's book knows the page they wrote last; and what the thing last judged of the one who speaks)
     env.DB.prepare("SELECT title, text, game_day FROM pages WHERE session_id = ? AND npc_id = ? AND text != '' ORDER BY id DESC LIMIT 1").bind(sessionId, npcId).first(),
     env.DB.prepare("SELECT verdict FROM gatherings WHERE session_id = ? AND kind = 'thing' AND about = ? AND state = 'over' ORDER BY id DESC LIMIT 1").bind(sessionId, aboutId).first(),
@@ -247,6 +254,8 @@ async function handleMessage(env, body, path) {
     env.DB.prepare('SELECT level, game_day, moved FROM regards WHERE session_id = ? AND npc_id = ? AND about = ?').bind(sessionId, npcId, aboutId).first().catch(() => null),
   ]);
   const trusts = doing.plan && !isGod(aboutId);
+  // (the one who speaks is the one the village has a view of: only the newcomer, a god or an old man from the road)
+  const view = aboutId !== playerId && !isGuest(aboutId) ? null : await villageView(env, sessionId, aboutId, scene.gameDay, viewRow);
 
   const memories = pickMemories(memoryRows.results.map(toMemory), {
     aboutId, today: scene.gameDay, limit: MEMORIES_SENT_TO_CLAUDE,
@@ -284,7 +293,7 @@ async function handleMessage(env, body, path) {
           ...villageLines({ people: otherPeople(nameRows.results, npcId, goneRows.results, scene.gameDay), places: readPlaces(placeRows.results) }),
           ...worldLines({ news: newsRows.results.map(toNews), story: storyRows.results.map(toStory), today: scene.gameDay, talk: true }),
           // (the one who speaks is the one the village has a view of)
-          ...(aboutId !== playerId && !isGuest(aboutId) ? [] : reputeLines(standingOf(reputeRows.results, reputeBeliefRows.results), { who: namer({ playerId })(aboutId), id: aboutId, talk: true, outlawed: Boolean(thingRow && thingRow.verdict === 'outlawed') })),
+          ...(!view ? [] : reputeLines(standingOf(view.memoryRows, view.beliefRows), { who: namer({ playerId })(aboutId), id: aboutId, talk: true, outlawed: Boolean(thingRow && thingRow.verdict === 'outlawed') })),
         ],
       }),
     }],
@@ -484,6 +493,7 @@ async function handleSessionEnd(env, body, path) {
     env.DB.prepare('DELETE FROM talks WHERE session_id = ?').bind(sessionId),
     env.DB.prepare('DELETE FROM tellings WHERE session_id = ? AND told_on IS NULL').bind(sessionId),
     env.DB.prepare('DELETE FROM rate_limits WHERE substr(key, 1, ?) = ?').bind(sessionId.length + 3, `t:${sessionId}:`),
+    env.DB.prepare('DELETE FROM kept WHERE session_id = ?').bind(sessionId),
     env.DB.prepare('UPDATE sessions SET ended_at = ? WHERE id = ?').bind(Date.now(), sessionId),
   ];
   if (env.KEEP_CHAT_MEMORY !== 'true') {
@@ -496,6 +506,7 @@ async function handleSessionEnd(env, body, path) {
       env.DB.prepare('DELETE FROM nights WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM tellings WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM prayers WHERE session_id = ?').bind(sessionId),
+      env.DB.prepare('DELETE FROM prayer_counts WHERE session_id = ?').bind(sessionId),
       env.DB.prepare('DELETE FROM prayer_echoes WHERE session_id = ?').bind(sessionId),
       // (trust that grew out of talks nobody remembers any more goes with them)
       env.DB.prepare('DELETE FROM regards WHERE session_id = ?').bind(sessionId),

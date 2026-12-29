@@ -75,6 +75,56 @@ export function limitsFrom(env) {
 
 export const todayUtc = () => new Date().toISOString().slice(0, 10);
 
+// ---------------------------------------------------------------------------
+// Kept reckonings (table `kept`). Some answers cost a walk through many rows and change slowly: what the whole village
+// makes of somebody, what the month has cost. They are reckoned at most once in KEPT_SECONDS and kept, so that a
+// thought reads one row for each instead of adding everything up again. KEPT_SECONDS "0" reckons every time.
+// ---------------------------------------------------------------------------
+
+export const KEPT_SECONDS = 60;
+const keptMs = (env) => {
+  const seconds = Number(env.KEPT_SECONDS);
+  return (env.KEPT_SECONDS !== undefined && env.KEPT_SECONDS !== '' && Number.isFinite(seconds) ? seconds : KEPT_SECONDS) * 1000;
+};
+export const keptStatement = (env, sessionId, what) =>
+  env.DB.prepare('SELECT value, at FROM kept WHERE session_id = ? AND what = ?').bind(sessionId, what);
+// The kept value if it is still fresh, else null. row: { value, at } or nothing.
+export function freshKept(env, row) {
+  if (!row || Date.now() - row.at >= keptMs(env)) return null;
+  try { return JSON.parse(row.value); } catch { return null; }
+}
+export const keepStatement = (env, sessionId, what, value) => env.DB.prepare(
+  `INSERT INTO kept (session_id, what, value, at) VALUES (?, ?, ?, ?)
+   ON CONFLICT(session_id, what) DO UPDATE SET value = excluded.value, at = excluded.at`,
+).bind(sessionId, what, JSON.stringify(value), Date.now());
+
+// What a request costs the database: rows read and rows written, as D1 counts them (it is these two the plan's daily limits
+// are on). Only where D1_METER is "true" (the tests that keep a thought cheap); the sums go out as response headers.
+export function meteredDb(db, tally) {
+  const count = (result) => {
+    const meta = (result && result.meta) || {};
+    tally.read += meta.rows_read || 0;
+    tally.written += meta.rows_written || 0;
+    tally.queries += 1;
+    return result;
+  };
+  const wrap = (statement) => ({
+    raw: statement,
+    bind: (...args) => wrap(statement.bind(...args)),
+    all: async () => count(await statement.all()),
+    run: async () => count(await statement.run()),
+    first: async (column) => {
+      const row = count(await statement.all()).results[0];
+      if (row === undefined) return null;
+      return column === undefined ? row : row[column];
+    },
+  });
+  return {
+    prepare: (sql) => wrap(db.prepare(sql)),
+    batch: async (statements) => (await db.batch(statements.map((s) => s.raw))).map(count),
+  };
+}
+
 export async function readRate(env, playerId) {
   const today = todayUtc();
   const rows = await env.DB.prepare('SELECT key, last_at, day, count FROM rate_limits WHERE key IN (?, ?)')
@@ -219,10 +269,17 @@ export async function monthIsSpent(env) {
 }
 
 // What this calendar month has cost so far, against the budget.
+// Summed from the cost diary at most once in KEPT_SECONDS: a thought that asks in between reads the kept sum.
 export async function spendThisMonth(env) {
-  const row = await env.DB.prepare('SELECT COALESCE(SUM(micro_usd), 0) AS total FROM spend WHERE day >= ?')
-    .bind(`${todayUtc().slice(0, 7)}-01`).first();
-  return { spentMicro: row.total, budgetUsd: limitsFrom(env).monthlyBudgetUsd };
+  const month = todayUtc().slice(0, 7);
+  const what = `spend:${month}`;
+  const kept = freshKept(env, await keptStatement(env, '', what).first());
+  if (kept !== null) return { spentMicro: Number(kept) || 0, budgetUsd: limitsFrom(env).monthlyBudgetUsd };
+  const row = await env.DB.prepare(
+    `INSERT INTO kept (session_id, what, value, at) SELECT '', ?, COALESCE(SUM(micro_usd), 0), ? FROM spend WHERE day >= ?
+     ON CONFLICT(session_id, what) DO UPDATE SET value = excluded.value, at = excluded.at RETURNING value`,
+  ).bind(what, Date.now(), `${month}-01`).first();
+  return { spentMicro: Number(row && row.value) || 0, budgetUsd: limitsFrom(env).monthlyBudgetUsd };
 }
 
 // The diary of what Claude has really cost, in millionths of a dollar.

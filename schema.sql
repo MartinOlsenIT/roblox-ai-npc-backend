@@ -52,6 +52,10 @@ CREATE TABLE IF NOT EXISTS memories (
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS memories_by_npc ON memories (session_id, npc_id, importance);
+-- What the village as a whole has seen of one person lately (repute.js), found without walking through every memory in the world.
+CREATE INDEX IF NOT EXISTS memories_by_about ON memories (session_id, about, game_day);
+-- One villager's memories of one kind (rumours, talks, what the game showed them) on one day, found without reading all they remember.
+CREATE INDEX IF NOT EXISTS memories_by_source ON memories (session_id, npc_id, source, game_day);
 
 -- Counters for the rate limits. key is 'p:<playerId>' or 'global'.
 CREATE TABLE IF NOT EXISTS rate_limits (
@@ -115,6 +119,22 @@ CREATE TABLE IF NOT EXISTS prayers (
   answer       TEXT
 );
 CREATE INDEX IF NOT EXISTS prayers_by_npc ON prayers (session_id, npc_id, id);
+-- The prayers that wait (the god's list, /god/prayers), and the ones a god has answered (that list, and a villager's first
+-- thought after an answer), each found without reading the many that met silence.
+CREATE INDEX IF NOT EXISTS prayers_open ON prayers (session_id, id) WHERE answer IS NULL;
+CREATE INDEX IF NOT EXISTS prayers_heard ON prayers (session_id, npc_id, id) WHERE answer IS NOT NULL AND answer != 'silence';
+
+-- How one villager's prayers to one god have fared, counted as they are made and answered,
+-- so that the god's list does not count every prayer of the world each time it is opened.
+CREATE TABLE IF NOT EXISTS prayer_counts (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  god         TEXT NOT NULL,
+  prayed      INTEGER NOT NULL,
+  heard       INTEGER NOT NULL,        -- a god answered, whatever the answer
+  unheard     INTEGER NOT NULL,        -- nobody answered in time
+  PRIMARY KEY (session_id, npc_id, god)
+);
 
 -- What a villager thought first after a god answered their prayer, so that the god can see what came of it.
 -- A thought is the AI's own text: these rows go when the session ends, as the thoughts do.
@@ -345,3 +365,21 @@ CREATE TABLE IF NOT EXISTS story_errand_ends (
 );
 CREATE INDEX IF NOT EXISTS story_errand_ends_by_session ON story_errand_ends (session_id);
 
+-- Reckonings that cost a walk through many rows and change slowly: what the whole village makes of one from outside
+-- (what = 'view:<who>'), and what the month has cost (session_id '', what = 'spend:<month>'). Reckoned at most once
+-- in KEPT_SECONDS and kept here, so that a thought reads one row instead of adding everything up again.
+-- Numbers and keys only, never text.
+CREATE TABLE IF NOT EXISTS kept (
+  session_id  TEXT NOT NULL,
+  what        TEXT NOT NULL,
+  value       TEXT NOT NULL,           -- JSON
+  at          INTEGER NOT NULL,
+  PRIMARY KEY (session_id, what)
+);
+
+-- The prayers made before prayer_counts was there. A pair that is already counted is left alone.
+INSERT OR IGNORE INTO prayer_counts (session_id, npc_id, god, prayed, heard, unheard)
+  SELECT session_id, npc_id, god, COUNT(*),
+         SUM(CASE WHEN answer IS NOT NULL AND answer != 'silence' THEN 1 ELSE 0 END),
+         SUM(CASE WHEN answer = 'silence' THEN 1 ELSE 0 END)
+  FROM prayers GROUP BY session_id, npc_id, god;

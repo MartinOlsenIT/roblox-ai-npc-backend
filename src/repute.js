@@ -7,9 +7,10 @@
 // in awe, or hated. Everybody is told how the talk goes, so that also one who saw
 // nothing knows whom the village has turned against, and whom it brings gifts.
 //
-// No database and no network in here: this file is the reckoning and the wording.
+// The reckoning and the wording, and at the end the questions to the database.
 
 import { isGod } from './lib.js';
+import { freshKept, keepStatement } from './common.js';
 
 export const REPUTE = {
   days: 10,          // what was done longer ago than this is no longer talked about
@@ -103,4 +104,29 @@ export function reputeStatements(env, sessionId, id, today) {
     ).bind(sessionId, id, today - REPUTE.days),
     env.DB.prepare('SELECT mood, COUNT(*) AS n FROM beliefs WHERE session_id = ? AND about = ? GROUP BY mood').bind(sessionId, id),
   ];
+}
+
+// The village's view of one from outside, as a thought or a talk needs it: { day, memoryRows, beliefRows, wrong }.
+// Adding it up means reading every memory anybody has of them these last days, so it is done at most once in
+// KEPT_SECONDS (common.js) and on a new game day, and kept in between. keptRow: what keptStatement(viewKey(id)) gave.
+// wrong: when the newest wrong anybody saw them do was seen (ms), or null. One who has been judged is not judged again
+// for the same old deeds, and only one the village hates is called before the thing, so it is asked only then.
+export const viewKey = (id) => `view:${id}`;
+export async function villageView(env, sessionId, id, today, keptRow) {
+  const kept = freshKept(env, keptRow);
+  if (kept && kept.day === today) return kept;
+  const [memoryRows, beliefRows] = (await env.DB.batch(reputeStatements(env, sessionId, id, today))).map((r) => r.results);
+  const standing = standingOf(memoryRows, beliefRows);
+  let wrong = null;
+  if (standing && standing.word === 'hated') {
+    const row = await env.DB.prepare(
+      `SELECT created_at FROM memories WHERE session_id = ? AND about = ?
+       AND event_type IN ('saw_deed', 'done_to_me') AND mood IN ('angry', 'betrayed', 'afraid', 'suspicious')
+       ORDER BY game_day DESC, id DESC LIMIT 1`,
+    ).bind(sessionId, id).first();
+    wrong = row ? row.created_at : null;
+  }
+  const view = { day: today, memoryRows, beliefRows, wrong };
+  await keepStatement(env, sessionId, viewKey(id), view).run();
+  return view;
 }

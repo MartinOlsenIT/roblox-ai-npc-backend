@@ -55,7 +55,7 @@ let global;
 
 before(async () => {
   cooldown = makeWorker('race-cooldown', { COOLDOWN_MS: '60000' });
-  daily = makeWorker('race-daily', { COOLDOWN_MS: '0', PER_PLAYER_DAILY: '3' });
+  daily = makeWorker('race-daily', { COOLDOWN_MS: '0', KEPT_SECONDS: '0', PER_PLAYER_DAILY: '3' });
   global = makeWorker('race-global', { COOLDOWN_MS: '0', GLOBAL_DAILY: '3' });
   for (const w of [cooldown, daily, global]) {
     w.db = await setUp(w.mf);

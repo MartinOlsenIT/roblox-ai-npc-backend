@@ -12,7 +12,7 @@
 import { pickMemories, namer, madeOf, isGod } from './lib.js';
 import {
   json, badRequest, logSecurity, loadNpc, toMemory, limitsFrom,
-  takeAllowance, askCharacter, spendThisMonth, WHILE_HERE,
+  takeAllowance, askCharacter, spendThisMonth, keptStatement, WHILE_HERE,
 } from './common.js';
 import {
   ANSWERS, MIND_LIMITS,
@@ -23,7 +23,7 @@ import {
 import { deedMemory } from './deeds.js';
 import { skyMemory } from './minds.js';
 import { ERRAND, errandLines, errandMemory, readKept, validateErrandReport, errandRegard, movedRegard, regardUpsert } from './errands.js';
-import { standingOf, reputeLines, reputeStatements } from './repute.js';
+import { standingOf, reputeLines, villageView, viewKey } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
 import { GODS } from './world.js';
 import {
@@ -65,6 +65,15 @@ function remember(env, sessionId, npcId, { source, about, eventType, mood, impor
     `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${condition}`,
   ).bind(sessionId, npcId, source, about, eventType, mood, importance, note, gameDay, Date.now(), id);
+}
+
+// How a villager's prayers to one god have fared is counted as it happens (prayer_counts), so that the god's list
+// does not count every prayer of the world. what: 'prayed' | 'heard' | 'unheard'. A pair with no row yet has prayed once.
+function countPrayer(env, sessionId, npcId, god, what, condition, id) {
+  return env.DB.prepare(
+    `INSERT INTO prayer_counts (session_id, npc_id, god, prayed, heard, unheard) SELECT ?, ?, ?, 1, ?, ? ${condition}
+     ON CONFLICT(session_id, npc_id, god) DO UPDATE SET ${what} = ${what} + 1`,
+  ).bind(sessionId, npcId, god, what === 'heard' ? 1 : 0, what === 'unheard' ? 1 : 0, id);
 }
 
 const slower = (reason, seconds) => json({ error: 'rate_limited', reason, nextThinkIn: seconds }, 429);
@@ -111,7 +120,7 @@ export async function handleThink(env, body, path, ctx) {
   // The one from outside who is here: the newcomer, or a god or an old man from the road in their place.
   const visitor = guestIn(scene) || playerId;
 
-  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, reputeRows, reputeBeliefRows, gatherRows, buriedRows, wrongRows, errandRows] = (await env.DB.batch([
+  const [memoryRows, mind, faithRows, prayerRows, npcRows, toldRows, spoke, newsRows, storyRows, placeRows, goneRows, beliefRows, nightRows, viewRows, gatherRows, buriedRows, errandRows] = (await env.DB.batch([
     env.DB.prepare(
       `SELECT id, about, event_type, mood, importance, note, game_day FROM memories
        WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 200`,
@@ -131,7 +140,7 @@ export async function handleThink(env, body, path, ctx) {
     env.DB.prepare(
       `SELECT MAX(
          COALESCE((SELECT MAX(created_at) FROM tellings WHERE session_id = ? AND speaker = ? AND listener = ? AND told_on IS NOT NULL), 0),
-         COALESCE((SELECT MAX(created_at) FROM memories WHERE session_id = ? AND npc_id = ? AND about = ? AND source = 'chat'), 0)
+         COALESCE((SELECT MAX(created_at) FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'chat' AND about = ?), 0)
        ) AS at`,
     ).bind(sessionId, npcId, visitor, sessionId, npcId, visitor),
     ...worldStatements(env, sessionId),
@@ -139,8 +148,8 @@ export async function handleThink(env, body, path, ctx) {
     goneStatement(env, sessionId),
     env.DB.prepare('SELECT about, belief, mood, game_day FROM beliefs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     env.DB.prepare('SELECT game_day, memory_id FROM nights WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
-    ...reputeStatements(env, sessionId, visitor, scene.gameDay),
-    ...gatheringStatements(env, sessionId, visitor),
+    keptStatement(env, sessionId, viewKey(visitor)),
+    ...gatheringStatements(env, sessionId),
     // (what this one said in a talk that they would do, and is still about: errands.js)
     env.DB.prepare(
       "SELECT id, asker, steps FROM errands WHERE session_id = ? AND npc_id = ? AND state = 'open' AND created_at > ? ORDER BY id DESC LIMIT 1",
@@ -163,7 +172,8 @@ export async function handleThink(env, body, path, ctx) {
     return { id: r.npc_id, name: r.name, job: core.job, temper: core.personality };
   });
   // How the one from outside stands with the village as a whole (repute.js).
-  const standing = standingOf(reputeRows, reputeBeliefRows);
+  const view = await villageView(env, sessionId, visitor, scene.gameDay, viewRows[0]);
+  const standing = standingOf(view.memoryRows, view.beliefRows);
   // Is the village coming together, or is there cause for it? One gathering at a time (gatherings.js).
   const past = gatherRows.map(toGathering);
   let gathering = past.find((g) => g.state === 'called') || null;
@@ -176,7 +186,7 @@ export async function handleThink(env, body, path, ctx) {
   if (!scene.gatherings) gathering = null;
   if (!gathering && scene.gatherings) {
     const due = gatheringDue({
-      standing, visitor, today: scene.gameDay, past, lastWrong: wrongRows[0] ? wrongRows[0].at : null,
+      standing, visitor, today: scene.gameDay, past, lastWrong: view.wrong,
       gone: buriedRows.map((r) => ({ npcId: r.npc_id, gameDay: r.game_day })),
     });
     if (due) {
@@ -275,6 +285,7 @@ export async function handleThink(env, body, path, ctx) {
   }
 
   const firstExtra = writes.length;
+  if (thought.prayer) writes.push(countPrayer(env, sessionId, npcId, thought.prayer.god, 'prayed', WHILE_HERE, sessionId));
   if (placesChanged) {
     writes.push(env.DB.prepare(
       `INSERT INTO places (session_id, list, updated_at) VALUES (?, ?, ?)
@@ -290,12 +301,12 @@ export async function handleThink(env, body, path, ctx) {
     writes.push(env.DB.prepare(
       `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
        SELECT ?, ?, 'game', ?, ?, ?, ?, ?, ?, ?
-       WHERE NOT EXISTS (SELECT 1 FROM memories WHERE session_id = ? AND npc_id = ? AND note = ? AND game_day = ?)
+       WHERE NOT EXISTS (SELECT 1 FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'game' AND game_day = ? AND note = ?)
          AND (? = 'done_to_me' OR (SELECT COUNT(*) FROM memories
-              WHERE session_id = ? AND npc_id = ? AND event_type = 'saw_deed' AND game_day = ?) < ?)`,
+              WHERE session_id = ? AND npc_id = ? AND source = 'game' AND game_day = ? AND event_type = 'saw_deed') < ?)`,
     ).bind(
       sessionId, npcId, m.about, m.eventType, m.mood, m.importance, m.note, scene.gameDay, stamp,
-      sessionId, npcId, m.note, scene.gameDay, m.eventType, sessionId, npcId, scene.gameDay, DEEDS_KEPT_A_DAY,
+      sessionId, npcId, scene.gameDay, m.note, m.eventType, sessionId, npcId, scene.gameDay, DEEDS_KEPT_A_DAY,
     ));
   }
   // The first thought after a god answered them is kept beside that prayer, for the god to read (/god/prayers).
@@ -457,7 +468,10 @@ async function closeOldPrayers(env, sessionId, npcId, prayers, today) {
         }, PRAYER_OPEN, p.id),
       );
     }
-    statements.push(env.DB.prepare("UPDATE prayers SET answer = 'silence' WHERE id = ? AND answer IS NULL").bind(p.id));
+    statements.push(
+      countPrayer(env, sessionId, npcId, p.god, 'unheard', PRAYER_OPEN, p.id),
+      env.DB.prepare("UPDATE prayers SET answer = 'silence' WHERE id = ? AND answer IS NULL").bind(p.id),
+    );
   }
   if (statements.length > 0) await env.DB.batch(statements);
 }
@@ -493,10 +507,11 @@ export async function handleTold(env, body, path) {
       source: 'gossip', about: telling.about, eventType: 'heard_from', mood: 'curious',
       importance: telling.importance, note: telling.note, gameDay,
     }, NOT_YET_TOLD, tellId),
-    // Small talk is forgotten before real news.
+    // Small talk is forgotten before real news. (The plus keeps the database to this one's rumours: without it, it walks
+    // through everything they remember in order of weight.)
     env.DB.prepare(
       `DELETE FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'gossip' AND id NOT IN
-         (SELECT id FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'gossip' ORDER BY importance DESC, id DESC LIMIT ?)`,
+         (SELECT id FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'gossip' ORDER BY +importance DESC, id DESC LIMIT ?)`,
     ).bind(sessionId, listener, sessionId, listener, MIND_LIMITS.gossipKept),
     env.DB.prepare(
       `DELETE FROM tellings WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL AND id NOT IN
@@ -532,11 +547,7 @@ export async function handlePrayers(env, body, path) {
     ).bind(sessionId, ANSWERED_SHOWN).all(),
     env.DB.prepare('SELECT npc_id, god, level FROM faith WHERE session_id = ?').bind(sessionId).all(),
     env.DB.prepare('SELECT npc_id, mood FROM minds WHERE session_id = ?').bind(sessionId).all(),
-    env.DB.prepare(
-      `SELECT npc_id, god, COUNT(*) AS prayed, SUM(CASE WHEN answer IS NOT NULL AND answer != 'silence' THEN 1 ELSE 0 END) AS heard,
-              SUM(CASE WHEN answer = 'silence' THEN 1 ELSE 0 END) AS unheard
-       FROM prayers WHERE session_id = ? GROUP BY npc_id, god`,
-    ).bind(sessionId).all(),
+    env.DB.prepare('SELECT npc_id, god, prayed, heard, unheard FROM prayer_counts WHERE session_id = ?').bind(sessionId).all(),
   ]);
   const faith = new Map(faithRows.results.map((r) => [`${r.npc_id}|${r.god}`, r.level]));
   const mood = new Map(moodRows.results.map((r) => [r.npc_id, r.mood]));
@@ -579,6 +590,7 @@ export async function handleAnswer(env, body, path) {
       source: 'game', about: prayer.god, eventType: how.event, mood: how.mood, importance: 8,
       note: answerNote(answer, prayer), gameDay,
     }, PRAYER_OPEN, prayer.id),
+    countPrayer(env, sessionId, prayer.npc_id, prayer.god, 'heard', PRAYER_OPEN, prayer.id),
     env.DB.prepare('UPDATE prayers SET answer = ? WHERE id = ? AND answer IS NULL RETURNING id').bind(answer, prayer.id),
   ]);
   if (results.at(-1).results.length === 0) return json({ answered: false });

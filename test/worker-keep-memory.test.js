@@ -20,7 +20,7 @@ before(async () => {
     modules: workerModules,
     compatibilityDate: '2026-01-01',
     d1Databases: { DB: 'test-db-keep' },
-    bindings: { GAME_SECRET, ADMIN_TOKEN: 'x', ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', KEEP_CHAT_MEMORY: KEEP },
+    bindings: { GAME_SECRET, ADMIN_TOKEN: 'x', ANTHROPIC_API_KEY: 'sk-test', COOLDOWN_MS: '0', KEPT_SECONDS: '0', KEEP_CHAT_MEMORY: KEEP },
     outboundService: async (request) => {
       const body = await request.json();
       claudeCalls.push(body);
