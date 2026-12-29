@@ -33,6 +33,7 @@ import { validateId, isInt, isPlainObject, cleanText, noTags, namer, memoryText 
 import { json, badRequest, toMemory } from './common.js';
 import { cutAtWord } from './minds.js';
 import { ownWorld } from './world-routes.js';
+import { NEWS_LIMITS } from './news.js';
 
 export const DEATH = {
   hows: ['age', 'sickness', 'killed', 'god', 'blood', 'sun', 'stake', 'hunter', 'fire', 'beast', 'cold', 'drowned', 'fell', 'storm', 'hunger', 'childbed', 'unknown'],
@@ -297,13 +298,15 @@ export async function handleRaised(env, body, path) {
   if (refused) return refused;
 
   const others = [...new Set([...d.kin.map((k) => k.id), ...d.knew])];
-  const [deadRows, deathRows, otherRows] = (await env.DB.batch([
+  const [deadRows, deathRows, otherRows, before] = (await env.DB.batch([
     env.DB.prepare('SELECT npc_id, name FROM npcs WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     env.DB.prepare('SELECT how, killer, thing, age, forgot, created_at FROM deaths WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     env.DB.prepare(
       `SELECT n.npc_id, n.name, g.npc_id AS dead FROM npcs n LEFT JOIN gone g ON g.session_id = n.session_id AND g.npc_id = n.npc_id
        WHERE n.session_id = ? AND n.npc_id IN (${others.map(() => '?').join(', ') || "''"})`,
     ).bind(sessionId, ...others),
+    // (has this one been called back before? Their own memories of it say so)
+    env.DB.prepare("SELECT COUNT(*) AS n FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'game' AND event_type = 'raised'").bind(sessionId, npcId),
   ])).map((r) => r.results);
 
   const dead = deadRows[0];
@@ -324,13 +327,24 @@ export async function handleRaised(env, body, path) {
   const God = `${god.charAt(0).toUpperCase()}${god.slice(1)}`;
   const cause = causeWords({ how: death.how, age: death.age, thing: death.thing }, death.killer ? nameOf(death.killer) : '');
   const again = `Dead, and now alive again: ${god} called back the dead.`;
+  const times = before[0] ? before[0].n : 0;
   const now = Date.now();
+  const held = `EXISTS (SELECT 1 FROM deaths WHERE session_id = ? AND npc_id = ? AND forgot = ${HELD})`;
 
   const statements = [
     insertMemory(env, sessionId, npcId, {
       source: 'game', about: d.by, eventType: 'raised', mood: 'grateful', gameDay, importance: 10,
-      note: `I was dead. ${cause} ${God} called me back from death, and I live again.`,
+      note: `I was dead${times === 1 ? ', for the second time' : times > 1 ? ', and not for the first time' : ''}. ${cause} ${God} called me back from death, and I live again.`,
     }, now, npcId, true),
+    // The whole village hears of it, also those who only saw them die.
+    env.DB.prepare(
+      `INSERT INTO happenings (session_id, kind, title, text, place, weight, far, game_day, created_at)
+       SELECT ?, 'miracle', ?, ?, '', ?, 0, ?, ? WHERE ${held}`,
+    ).bind(
+      sessionId, `${noTags(dead.name)} walks again`.slice(0, NEWS_LIMITS.title),
+      `${noTags(dead.name)} was dead and walks among the living again: ${god} called back the dead.`.slice(0, NEWS_LIMITS.text),
+      NEWS_LIMITS.great, gameDay, now, sessionId, npcId,
+    ),
   ];
   let told = 0;
   for (const k of d.kin) {

@@ -346,6 +346,9 @@ test('a god calls back one whose death is held: they live, remember everything, 
   assert.equal(friend.importance, DEATH.raisedKnewWeight);
   assert.equal((await memoriesOf('Aud')).find((m) => m.event_type === 'done_to_me').mood, 'sad', 'her rage is no longer the killing kind');
 
+  const news = await rows("SELECT kind, title, text, weight FROM happenings WHERE session_id = ?", me.sessionId);
+  assert.deepEqual(news, [{ kind: 'miracle', title: 'Tomas walks again', text: 'Tomas was dead and walks among the living again: Thor called back the dead.', weight: 9 }]);
+
   // Twice is once, and the end of the hour that was already on its way does him no harm.
   assert.deepEqual((await raised('Tomas', { kin })).body, { ok: true, new: false });
   assert.deepEqual((await died('Tomas', { how: 'killed', final: true, kin })).body, { ok: true, new: false });
@@ -356,6 +359,27 @@ test('a god calls back one whose death is held: they live, remember everything, 
   const t = await post('/npc/think', { ...me, npcId: id('Tomas'), scene: { place: 'well', places: ['well', 'boathouse'], people: [], gameDay: 12, hour: 12, near: true } });
   assert.equal(t.status, 200);
   assert.match(JSON.stringify(calls[0].messages), /Thor called me back from death/);
+  assert.match(JSON.stringify(calls[0].messages), /Tomas was dead and walks among the living again/, 'and the village\'s news holds it');
+
+  // Killed and called back once more: he knows it is not the first time.
+  await died('Tomas', { how: 'god', by: 'thor', hold: true, kin });
+  await raised('Tomas', { by: 'odin', kin });
+  const twice = (await memoriesOf('Tomas')).filter((m) => m.event_type === 'raised');
+  assert.equal(twice.length, 2);
+  assert.match(twice[1].note, /^I was dead, for the second time\. Struck down by Thor\. Odin called me back from death/);
+  assert.equal((await rows('SELECT 1 AS x FROM happenings WHERE session_id = ?', me.sessionId)).length, 2);
+});
+
+test('those who see the gods\' "Call back the dead" know what they saw', async () => {
+  const scene = { place: 'well', places: ['well', 'boathouse'], people: [id('Tomas')], gameDay: 12, hour: 12, near: true };
+  const saw = await post('/npc/think', { ...me, npcId: id('Ketil'), scene: { ...scene, sights: [{ what: 'saw_deed', who: 'thor', deed: 'power', power: 'wakedead', whom: id('Tomas') }] } });
+  assert.equal(saw.status, 200, JSON.stringify(saw.body));
+  const m = (await memoriesOf('Ketil')).find((x) => x.event_type === 'saw_deed');
+  assert.match(m.note, /Thor called Tomas back from the dead: one who lay dead stood up and lives again/);
+  assert.equal(m.importance, 10);
+  const own = await post('/npc/think', { ...me, npcId: id('Tomas'), scene: { ...scene, people: [], sights: [{ what: 'was_done', who: 'thor', deed: 'power', power: 'wakedead' }] } });
+  assert.equal(own.status, 200, JSON.stringify(own.body));
+  assert.match((await memoriesOf('Tomas')).find((x) => x.event_type === 'done_to_me').note, /Thor called me back from the dead/);
 });
 
 test('too late, never held, raised by the newcomer', async () => {

@@ -69,6 +69,22 @@ export const SIGHTS = {
   land_turned: '',
   // Ground a god's deed has marked for good (tip: the game's own line about what was done there; who: the god).
   hallowed_ground: '',
+  // (29 Dec, Martin: "for kvar ting vi lager og har, så må vi vær sikker at aien kan legge merke til det") Anything the game has
+  // that a villager walks past and sees: a wall going up, a wedding, a woman with child. { tip, who?, weight? }: tip is the game's
+  // own fixed sentence for it (never anything a player typed), who is whoever it is about. It rides on the thought that is asked
+  // anyway, so it costs no AI call. With a weight (1 to 8) it also stays as a memory of that weight.
+  noticed: '',
+};
+const noticedLine = (s, nameOf) => `You notice${s.who ? `, about ${nameOf(s.who)}` : ''}: "${s.tip}"`;
+// How a dead body looks to the one who finds it (the game draws it the same way: its attribute BodyLooks).
+export const BODY_LOOKS = {
+  charred: 'The body is charred black, as by fire or lightning.',
+  bloodied: 'The body is bloodied: cut or torn open.',
+  battered: 'The body is broken, as by a heavy blow.',
+  pale: 'The body is white and empty, as if every drop of blood had been drawn out of it.',
+  frozen: 'The body is frozen stiff.',
+  drowned: 'The body is wet and swollen: drowned.',
+  unmarked: 'There is no mark on the body.',
 };
 const hallowedLine = (s) => `You are at ground that a god has marked for good. What is told of it: "${s.tip}". ` +
   'People hold such ground holy: nobody harms it, some leave a gift or pray there, some keep well away from it.';
@@ -91,6 +107,10 @@ export function skyLine(s, nameOf) {
 // A turn of the weather at somebody's will is a thing one may pray over, and it stays with those who saw who did it.
 const skyShakes = (s) => (s.what === 'sky_turned' && s.sudden === true && Boolean(s.who)) || (s.what === 'land_turned' && s.how === 'flood' && !s.gone);
 export function skyMemory(s, nameOf) {
+  // (a thing noticed that the game gave a weight: it stays, as lightly or as heavily as the game says)
+  if (s.what === 'noticed' && s.weight > 0) {
+    return { about: s.who || 'village', eventType: 'saw_deed', mood: 'curious', importance: s.weight, note: `I saw it myself: ${s.tip}` };
+  }
   if (s.what !== 'sky_turned' || !skyShakes(s)) return null;
   return {
     about: s.who,
@@ -183,8 +203,19 @@ export function validateThinkRequest(body) {
   if (!Array.isArray(sights) || sights.length > MIND_LIMITS.sightsMax) return fail('bad sights');
   const seen = [];
   for (const s of sights) {
-    if (!isPlainObject(s) || !Object.hasOwn(SIGHTS, s.what)) return fail('bad sight');
+    if (!isPlainObject(s) || typeof s.what !== 'string' || !/^[a-z][a-z0-9_]{0,39}$/.test(s.what)) return fail('bad sight');
+    // A kind of sight this backend has no word for is left out, not refused: a newer game must not make the villagers fall silent.
+    if (!Object.hasOwn(SIGHTS, s.what)) continue;
     if (s.who !== undefined && !validateId(s.who)) return fail('bad sight');
+    if (s.what === 'noticed') {
+      const tip = ownWords(s.tip, 160);
+      if (tip) seen.push({ what: s.what, who: s.who || null, tip, weight: isInt(s.weight, 1, 8) ? s.weight : 0 });
+      continue;
+    }
+    if (s.what === 'found_body' && Object.hasOwn(BODY_LOOKS, s.looks)) {
+      seen.push({ what: s.what, who: s.who || null, looks: s.looks });
+      continue;
+    }
     if (s.what === 'sky_turned') {
       // A weather this backend has no word for is left out, not refused.
       if (WEATHERS.includes(s.from) && WEATHERS.includes(s.to) && s.from !== s.to) {
@@ -316,7 +347,7 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
   const visitor = guestIn(scene) || playerId;
   const god = isGod(visitor) ? nameOf(visitor) : null;
   const them = visitor === playerId ? 'the newcomer' : (god || nameOf(visitor));
-  const seenLine = (s) => (isDeed(s) ? deedLine(s, nameOf) : s.what === 'sky_turned' ? skyLine(s, nameOf) : s.what === 'land_turned' ? LAND[s.how][s.gone ? 1 : 0] : s.what === 'hallowed_ground' ? hallowedLine(s) : SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone')));
+  const seenLine = (s) => (isDeed(s) ? deedLine(s, nameOf) : s.what === 'sky_turned' ? skyLine(s, nameOf) : s.what === 'land_turned' ? LAND[s.how][s.gone ? 1 : 0] : s.what === 'hallowed_ground' ? hallowedLine(s) : s.what === 'noticed' ? noticedLine(s, nameOf) : s.what === 'found_body' && s.looks ? `${SIGHTS.found_body.replace('{who}', () => (s.who ? nameOf(s.who) : 'someone'))} ${BODY_LOOKS[s.looks]}` : SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone')));
   const lines = [
     `It is day ${scene.gameDay}, ${timeOfDay(scene.hour)}. The weather: ${scene.weather}.`,
     ...madeLines(made, scene.gameDay),

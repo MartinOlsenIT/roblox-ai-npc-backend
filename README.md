@@ -219,6 +219,13 @@ points to real people and places instead of making some up.
 the others' list, marked as such, and nothing of theirs is deleted. Registering the
 same id again takes the mark away.
 
+Anything new in the game can be noticed: a sight `{ what: 'noticed', tip, who?, weight? }` in a thought's
+`scene.sights` tells the villager "You notice: <tip>" in the thought that is asked anyway (no AI call of
+its own). `tip` is the game's own fixed sentence, at most 160 letters, never anything a player typed. With
+a `weight` of 1 to 8 it also stays as a memory. A `found_body` sight may carry `looks` (`charred`,
+`bloodied`, `battered`, `pale`, `frozen`, `drowned`, `unmarked`). A kind of sight this backend does not
+know is left out, not refused.
+
 The hour of the gods: with `hold: true` on `/npc/died` the village is told and mourns at
 once, and nothing of the dead one's own is deleted yet. The game counts one hour of play
 and then sends the same death with `final: true`, which deletes it as below (and does

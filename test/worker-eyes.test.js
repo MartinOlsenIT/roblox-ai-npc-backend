@@ -113,7 +113,7 @@ test('a deed or a power the backend has no words for is left out, never refused'
   assert.equal(r.status, 200);
   assert.match(prompt(), /What just happened:\n- You saw it with your own eyes, just now: Thor did something no human can do\.\n\n/);
   assert.deepEqual(await rows('SELECT note FROM memories'), [{ note: 'I saw it myself: Thor did something no human can do.' }]);
-  for (const bad of [{ what: 'saw_deed', deed: 'kill', whom: 'a b' }, { what: 'saw_deed', deed: 'kill', power: '<b>' }, { what: 'saw_deed', deed: 'kill', who: 7 }, { what: 'saw_nothing' }]) {
+  for (const bad of [{ what: 'saw_deed', deed: 'kill', whom: 'a b' }, { what: 'saw_deed', deed: 'kill', power: '<b>' }, { what: 'saw_deed', deed: 'kill', who: 7 }, { what: 7 }]) {
     assert.equal((await think({}, { sights: [bad] })).status, 400);
   }
   assert.equal((await think({}, { eyes: 'yes' })).status, 400);
@@ -390,4 +390,36 @@ test('ground a god has marked is told in the game\'s own words for it', async ()
   const r = await think({}, { sights: [{ what: 'hallowed_ground', who: 'thor', tip: 'Thor struck the earth here and it sank' }, { what: 'hallowed_ground', tip: 7 }] });
   assert.equal(r.status, 200);
   assert.match(prompt(), /What just happened:\n- You are at ground that a god has marked for good\. What is told of it: "Thor struck the earth here and it sank"\. People hold such ground holy.*\n\n/);
+});
+
+// ---------------------------------------------------------------------------
+// Anything the game has can be noticed (Martin, 29 Dec 2026)
+// ---------------------------------------------------------------------------
+
+test('a thing noticed in passing rides on the thought, in the game\'s own words, and stays only when the game gives it a weight', async () => {
+  const r = await think({}, { sights: [
+    { what: 'noticed', who: 'villager_Aud', tip: 'Raising a new byre by the river, the frame is up and the roof is not' },
+    { what: 'noticed', tip: 'A wedding in the yard: <b>Aud</b> and Gorm {joined} hands', weight: 6 },
+    { what: 'noticed', tip: '' },
+  ] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.match(prompt(), /- You notice, about Aud: "Raising a new byre by the river, the frame is up and the roof is not"/);
+  assert.match(prompt(), /- You notice: "A wedding in the yard: bAud\/b and Gorm joined hands"/);
+  const kept = await rows("SELECT about, event_type, importance, note FROM memories WHERE session_id = ? AND npc_id = 'villager_Ketil' AND note LIKE 'I saw it myself: %'", me.sessionId);
+  assert.deepEqual(kept, [{ about: 'village', event_type: 'saw_deed', importance: 6, note: 'I saw it myself: A wedding in the yard: bAud/b and Gorm joined hands' }]);
+});
+
+test('a kind of sight this backend has no word for is left out, and the thought is still thought', async () => {
+  const r = await think({}, { sights: [{ what: 'saw_something_new', who: 'villager_Aud' }, LIGHTNING] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.match(prompt(), /lightning/i);
+  assert.doesNotMatch(prompt(), /saw_something_new/);
+  assert.equal((await think({}, { sights: [{ what: 7 }] })).status, 400);
+});
+
+test('the one who finds a body is told how it looks', async () => {
+  const r = await think({}, { sights: [{ what: 'found_body', who: 'villager_Aud', looks: 'charred' }, { what: 'found_body', who: 'villager_Aud', looks: 'purple' }] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.match(prompt(), /- You found Aud lying dead\. The body is charred black, as by fire or lightning\./);
+  assert.match(prompt(), /- You found Aud lying dead\.\n/);
 });

@@ -16,6 +16,8 @@ export const POWERS = {
   bolt: ['wonder', 9, 'pointed at the sky, and lightning came down where the hand pointed', 'with lightning out of the sky'],
   leap: ['wonder', 8, 'leapt as far as an arrow flies, and the ground broke where the feet came down', 'by breaking the ground under them'],
   bind: ['wonder', 8, 'cut a rune in the air, and {whom} stood rooted and could not move a foot'],
+  // (29 Dec: the gods' "Call back the dead". It came without words of its own, so those who saw it did not know what they had seen)
+  wakedead: ['wonder', 10, 'called {whom} back from the dead: one who lay dead stood up and lives again'],
   skyclear: ['kindness', 5, 'let the sky over {whom} be the same sky as over everybody else again'],
   mjolnir: ['wonder', 9, 'threw a hammer that grew as it flew and came back to the hand', 'with a thrown hammer'],
   lightning: ['wonder', 9, 'called lightning down from the sky', 'with lightning out of the sky'],
