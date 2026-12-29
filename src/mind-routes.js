@@ -376,13 +376,15 @@ async function sleepOn(env, { npc, sessionId, npcId, playerId, today, memories, 
      RETURNING npc_id`,
   ).bind(sessionId, npcId, today, mark, Date.now(), sessionId).all();
   if (claimed.results.length === 0) return;
-  // The night also lets go of the small things, but only of those a night has turned over (up to the mark): what was
-  // worth keeping of them is in what they have come to hold true. What a quiet day left waits for a night that settles.
-  await env.DB.prepare(
+  // The night also lets go of the small things a villager saw, once they are two hours old in the real world: all of them
+  // up to the night's mark, which the night has had before it (it turns over the twenty heaviest of a day, so on a
+  // crowded day the smallest are let go unturned). What a quiet day left waits for a night that settles. It is done
+  // last, when what the night settled is written: if the night fails, nothing is forgotten until the next one.
+  const forget = () => env.DB.prepare(
     "DELETE FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'game' AND importance <= ? AND created_at < ? AND id <= ?",
   ).bind(sessionId, npcId, NIGHT_LIMITS.small, Date.now() - NIGHT_LIMITS.smallKeptMs, mark).run()
     .catch((error) => console.error('forgetting failed', error && error.message));
-  if (due !== 'settle') return;
+  if (due !== 'settle') { await forget(); return; }
 
   const whom = aboutWhom({ memories: turned, beliefs, known, playerId });
   const input = await askCharacter(env, {
@@ -392,7 +394,8 @@ async function sleepOn(env, { npc, sessionId, npcId, playerId, today, memories, 
     purpose: 'night',
   });
   const settled = sanitizeNight(input, { allowed: whom, playerId });
-  if (!settled || settled.length === 0) return;
+  if (!input) return;   // the night failed: nothing is forgotten
+  if (!settled || settled.length === 0) { await forget(); return; }
   const stamp = Date.now();
   await env.DB.batch([
     ...settled.map((b) => env.DB.prepare(
@@ -406,6 +409,7 @@ async function sleepOn(env, { npc, sessionId, npcId, playerId, today, memories, 
          (SELECT about FROM beliefs WHERE session_id = ? AND npc_id = ? ORDER BY game_day DESC, updated_at DESC LIMIT ?)`,
     ).bind(sessionId, npcId, sessionId, npcId, NIGHT_LIMITS.kept),
   ]);
+  await forget();
 }
 
 // A keeper writes one page of the world's book: from the game's own happenings and what they saw themselves, nothing else (book.js).

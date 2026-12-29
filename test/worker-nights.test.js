@@ -192,3 +192,19 @@ test('small things a villager saw are forgotten in the night once they are two h
   // The night had them before they went: what was worth keeping is settled as what the villager holds true.
   assert.match(nights().at(-1).messages.at(-1).content, /small and old/);
 });
+
+test('a night that fails forgets nothing', async () => {
+  await db.prepare("DELETE FROM memories WHERE session_id = 's_4242'").run();
+  await db.prepare("DELETE FROM nights WHERE session_id = 's_4242'").run();
+  const old = Date.now() - 3 * 3600 * 1000;
+  for (const note of ['a small thing', 'another small thing']) {
+    await db.prepare(
+      "INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at) VALUES ('s_4242', 'villager_Ketil', 'game', '4242', 'saw_deed', 'happy', 2, ?, 30, ?)",
+    ).bind(note, old).run();
+  }
+  answer.npc_night = null;   // the AI gives no answer this night
+  assert.equal((await think(31)).status, 200);
+  assert.ok(await until(async () => (await rows('SELECT game_day FROM nights'))[0]?.game_day === 31 && nights().length === 1));
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal((await rows("SELECT 1 FROM memories WHERE session_id = 's_4242'")).length, 2);
+});
