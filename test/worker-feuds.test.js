@@ -229,3 +229,13 @@ test('a game that cannot hold it is told nothing of it, and a thought reads no m
   assert.ok(withFeuds <= without + 1, `${withFeuds} rows with feuds, ${without} without`);
   assert.equal((await think('Ketil', { feuds: 'yes' })).status, 400);
 });
+
+test('a killing that is seen is told with its means: an axe, a blade, a smith\'s hammer', async () => {
+  const seen = (how) => think('Aud', { sights: [{ what: 'saw_deed', who: id('Ragna'), deed: 'kill', whom: id('Tomas'), how }] });
+  assert.equal((await seen('axe')).status, 200);
+  assert.match(prompt(), /Ragna killed Tomas with an axe/);
+  await seen('sledge');
+  assert.match(prompt(), /Ragna killed Tomas with a smith's hammer/);
+  await seen('blade');
+  assert.match(prompt(), /Ragna killed Tomas with a blade/);
+});

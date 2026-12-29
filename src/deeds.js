@@ -99,6 +99,7 @@ export const HOWS = {
   frost: 'with killing cold',
   wind: 'with a wind',
   hammer: 'with a thrown hammer',
+  sledge: "with a smith's hammer",
   spear: 'with a thrown spear',
   blade: 'with a blade',
   axe: 'with an axe',
