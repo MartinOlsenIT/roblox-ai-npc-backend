@@ -36,11 +36,13 @@ export async function handleVoice(env, body, path) {
   const note = voiceNote({ god: name, how, words, many, from, awake });
   const now = Date.now();
   const statements = heard.map((npcId) => env.DB.prepare(
-    // (told twice the same day in the same words, it is one memory)
+    // (sent twice in a row in the same words, it is one memory. The same words again after other words are a new one:
+    // "come", "go home", "come" must end with "come", since the thought reads the newest)
     `INSERT INTO memories (session_id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at)
      SELECT ?, ?, 'chat', ?, ?, 'curious', ?, ?, ?, ? ${WHILE_HERE}
-       AND NOT EXISTS (SELECT 1 FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'chat' AND game_day = ? AND note = ?)`,
-  ).bind(sessionId, npcId, god, VOICE_EVENTS[how], VOICE.weight, note, gameDay, now, sessionId, sessionId, npcId, gameDay, note));
+       AND NOT EXISTS (SELECT 1 FROM memories WHERE note = ? AND id = (
+         SELECT MAX(id) FROM memories WHERE session_id = ? AND npc_id = ? AND source = 'chat' AND game_day = ? AND event_type IN ('god_voice', 'god_dream')))`,
+  ).bind(sessionId, npcId, god, VOICE_EVENTS[how], VOICE.weight, note, gameDay, now, sessionId, note, sessionId, npcId, gameDay));
   // (once a game day for each god and way: the look goes through the ten newest happenings only)
   if (many) {
     const news = voiceNews({ god: name, how });

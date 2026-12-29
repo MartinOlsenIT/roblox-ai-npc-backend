@@ -84,9 +84,16 @@ test('one villager hears the voice of a god: remembered at once, as chat is kept
   }]);
   assert.equal((await memoriesOf('Ketil')).length, 0);
   assert.equal((await rows('SELECT id FROM happenings WHERE session_id = ?', me.sessionId)).length, 0, 'one head is no news');
-  // The same words on the same day are one memory.
+  // The same words sent twice in a row are one memory.
   await voice();
   assert.equal((await memoriesOf('Tomas')).length, 1);
+  // But the same words again after other words are a new one, so that the newest is what was said last.
+  await voice({ words: 'Go home.' });
+  await voice();
+  const all = await memoriesOf('Tomas');
+  assert.deepEqual(all.map((m) => m.note.split(': ')[1]), ['"Come to me at the market."', '"Go home."', '"Come to me at the market."']);
+  await think('Tomas', [{ what: 'heard_voice', who: 'thor', how: 'mind' }]);
+  assert.match(calls.findLast((c) => c.tool_choice.name === 'npc_think').messages.at(-1).content, /Just now the voice of Thor[^\n]*"Come to me at the market\."/);
   assert.ok(r.read < 40, `rows read: ${r.read}`);
 });
 
