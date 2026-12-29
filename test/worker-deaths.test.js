@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { workerModules } from '../support/worker-modules.js';
-import { validateDiedRequest, causeWords, DEATH } from '../src/deaths.js';
+import { validateDiedRequest, validateRaisedRequest, causeWords, DEATH, HELD } from '../src/deaths.js';
 import { deadWords } from '../src/news.js';
 
 const GAME_SECRET = 'test-game-secret';
@@ -77,7 +77,7 @@ beforeEach(async () => {
 test('what the game may send: keys and ids, nothing loose', () => {
   const ok = { ...me, npcId: 'villager_Tomas', gameDay: 12, how: 'age' };
   assert.equal(validateDiedRequest(ok).ok, true);
-  assert.deepEqual(validateDiedRequest(ok).value, { ...ok, by: '', age: null, thing: '', kin: [], knew: [] });
+  assert.deepEqual(validateDiedRequest(ok).value, { ...ok, by: '', age: null, thing: '', kin: [], knew: [], hold: false, final: false });
   for (const bad of [
     null, { ...ok, how: 'boredom' }, { ...ok, how: undefined }, { ...ok, gameDay: -1 }, { ...ok, npcId: 'no spaces' }, { ...ok, by: 'villager_Tomas' }, { ...ok, by: 'a b' },
     { ...ok, age: -1 }, { ...ok, age: 1.5 }, { ...ok, with: 7 }, { ...ok, kin: 'Ketil' }, { ...ok, kin: [{ id: 'villager_Ketil', tie: 'friend' }] }, { ...ok, kin: [{ id: 'a b', tie: 'son' }] },
@@ -239,6 +239,139 @@ test('one of the night folk ends: the childe keeps a few of the sire\'s heaviest
   assert.deepEqual((await memoriesOf('Lucian')).map((m) => [m.event_type, m.note]), [['kin_died', 'My childe, whom I made. Burned away by the sun.']]);
   assert.equal((await one('SELECT COUNT(*) AS n FROM memories WHERE session_id = ? AND npc_id = ?', me.sessionId, id('Varney'))).n, 0);
   assert.deepEqual(await one('SELECT kind, age, heirs FROM deaths WHERE npc_id = ?', id('Varney')), { kind: 'vampire', age: 310, heirs: 1 });
+});
+
+// ---------------------------------------------------------------------------
+// The hour of the gods: a death is held, and then it ends or is taken back
+// ---------------------------------------------------------------------------
+
+const raised = (name, over = {}) => post('/npc/raised', { ...me, npcId: id(name), gameDay: 12, by: 'thor', ...over });
+const ownRows = async (name) => {
+  const counts = {};
+  for (const [table, column] of OWN) counts[`${table}.${column}`] = (await one(`SELECT COUNT(*) AS n FROM ${table} WHERE session_id = ? AND ${column} = ?`, me.sessionId, id(name))).n;
+  return counts;
+};
+
+test('what the game may send about a held death and a raising', () => {
+  const base = { ...me, npcId: id('Tomas'), gameDay: 12, how: 'age' };
+  assert.equal(validateDiedRequest({ ...base, hold: true }).value.hold, true);
+  assert.equal(validateDiedRequest({ ...base, final: true }).value.final, true);
+  assert.equal(validateDiedRequest(base).value.hold, false);
+  assert.equal(validateDiedRequest({ ...base, hold: 'yes' }).ok, false);
+  assert.equal(validateDiedRequest({ ...base, hold: true, final: true }).ok, false);
+  const up = { ...me, npcId: id('Tomas'), gameDay: 12, by: 'thor' };
+  assert.equal(validateRaisedRequest(up).ok, true);
+  assert.equal(validateRaisedRequest({ ...up, by: undefined }).ok, false, 'somebody called them back');
+  assert.equal(validateRaisedRequest({ ...up, by: id('Tomas') }).ok, false);
+  assert.equal(validateRaisedRequest({ ...up, kin: [{ id: id('Aud'), tie: 'cousin' }] }).ok, false);
+});
+
+test('a held death: the village mourns at once and nothing of the dead one\'s own is touched', async () => {
+  for (const [table, column] of OWN) await plant(table, column, id('Tomas'));
+  await remember('Tomas', '4242', { importance: 9, note: 'The newcomer pulled me out of the fjord.' });
+  const before = await ownRows('Tomas');
+
+  const r = await died('Tomas', { hold: true, kin: [{ id: id('Aud'), tie: 'husband' }], knew: [id('Ketil')] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true, new: true, held: true, forgot: 0, mourners: 2, heirs: 0 });
+  assert.deepEqual(await ownRows('Tomas'), before, 'everything of his own is still there');
+  assert.equal((await one('SELECT forgot FROM deaths WHERE session_id = ? AND npc_id = ?', me.sessionId, id('Tomas'))).forgot, HELD);
+  assert.ok(await one('SELECT 1 AS x FROM gone WHERE session_id = ? AND npc_id = ?', me.sessionId, id('Tomas')), 'the others are told he is dead');
+  assert.equal((await memoriesOf('Aud')).filter((m) => m.event_type === 'kin_died').length, 1);
+  assert.equal((await memoriesOf('Ketil')).filter((m) => m.event_type === 'knew_died').length, 1);
+
+  // Told again while it is held: nothing more.
+  assert.deepEqual((await died('Tomas', { hold: true, kin: [{ id: id('Aud'), tie: 'husband' }] })).body, { ok: true, new: false, held: true });
+  assert.equal((await memoriesOf('Aud')).filter((m) => m.event_type === 'kin_died').length, 1);
+});
+
+test('the hour runs out: the held death becomes final, his own things go, nobody mourns twice', async () => {
+  for (const [table, column] of OWN) await plant(table, column, id('Tomas'));
+  const kin = [{ id: id('Aud'), tie: 'husband' }];
+  await died('Tomas', { hold: true, kin, knew: [id('Ketil')] });
+  const owned = (await one('SELECT COUNT(*) AS n FROM memories WHERE session_id = ? AND npc_id = ?', me.sessionId, id('Tomas'))).n;
+
+  const r = await died('Tomas', { final: true, kin, knew: [id('Ketil')] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true, new: false, ended: true, forgot: owned, heirs: 0 });
+  for (const [key, n] of Object.entries(await ownRows('Tomas'))) assert.equal(n, 0, `${key} is gone`);
+  assert.equal((await one('SELECT forgot FROM deaths WHERE session_id = ? AND npc_id = ?', me.sessionId, id('Tomas'))).forgot, owned);
+  assert.equal((await memoriesOf('Aud')).filter((m) => m.event_type === 'kin_died').length, 1);
+  assert.equal((await memoriesOf('Ketil')).filter((m) => m.event_type === 'knew_died').length, 1);
+  // And once it is final, saying so again changes nothing.
+  assert.deepEqual((await died('Tomas', { final: true, kin })).body, { ok: true, new: false });
+});
+
+test('a childe gets what the blood leaves when the sire\'s held death ends, not before', async () => {
+  await register('Carmilla', 'vampire');
+  await register('Liv', 'vampire');
+  await remember('Carmilla', '4242', { importance: 9, note: 'The newcomer saw my face in the hall.' });
+  const kin = [{ id: id('Liv'), tie: 'sire' }];
+  await died('Carmilla', { how: 'stake', hold: true, kin });
+  assert.equal((await memoriesOf('Liv')).filter((m) => m.event_type === 'from_sire').length, 0);
+  const r = await died('Carmilla', { how: 'stake', final: true, kin });
+  assert.equal(r.body.heirs, 1);
+  const left = (await memoriesOf('Liv')).filter((m) => m.event_type === 'from_sire');
+  assert.equal(left.length, 1);
+  assert.match(left[0].note, /saw my face in the hall/);
+  assert.equal((await one('SELECT heirs FROM deaths WHERE session_id = ? AND npc_id = ?', me.sessionId, id('Carmilla'))).heirs, 1);
+});
+
+test('a god calls back one whose death is held: they live, remember everything, and all are told', async () => {
+  for (const [table, column] of OWN) await plant(table, column, id('Tomas'));
+  await remember('Tomas', '4242', { importance: 9, note: 'The newcomer pulled me out of the fjord.' });
+  const kin = [{ id: id('Aud'), tie: 'husband' }];
+  await died('Tomas', { how: 'killed', by: id('Stein'), with: 'axe', hold: true, kin, knew: [id('Ketil')] });
+  const before = await ownRows('Tomas');
+  const rage = (await memoriesOf('Aud')).find((m) => m.event_type === 'done_to_me');
+  assert.equal(rage.mood, 'angry');
+
+  const r = await raised('Tomas', { kin, knew: [id('Ketil')] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true, new: true, told: 2 });
+  assert.equal(await one('SELECT 1 AS x FROM gone WHERE session_id = ? AND npc_id = ?', me.sessionId, id('Tomas')), null);
+  assert.equal(await one('SELECT 1 AS x FROM deaths WHERE session_id = ? AND npc_id = ?', me.sessionId, id('Tomas')), null);
+
+  const after = await ownRows('Tomas');
+  assert.equal(after['memories.npc_id'], before['memories.npc_id'] + 1, 'all he had, and one more');
+  for (const key of Object.keys(before)) if (key !== 'memories.npc_id') assert.equal(after[key], before[key], key);
+  const own = (await memoriesOf('Tomas')).find((m) => m.event_type === 'raised');
+  assert.equal(own.about, 'thor');
+  assert.equal(own.importance, 10);
+  assert.match(own.note, /^I was dead\. Killed by Stein with an axe\. Thor called me back from death/);
+  const wife = (await memoriesOf('Aud')).find((m) => m.event_type === 'kin_raised');
+  assert.match(wife.note, /^My husband\. Dead, and now alive again: Thor called back the dead\.$/);
+  assert.equal(wife.importance, 10);
+  const friend = (await memoriesOf('Ketil')).find((m) => m.event_type === 'knew_raised');
+  assert.equal(friend.importance, DEATH.raisedKnewWeight);
+  assert.equal((await memoriesOf('Aud')).find((m) => m.event_type === 'done_to_me').mood, 'sad', 'her rage is no longer the killing kind');
+
+  // Twice is once, and the end of the hour that was already on its way does him no harm.
+  assert.deepEqual((await raised('Tomas', { kin })).body, { ok: true, new: false });
+  assert.deepEqual((await died('Tomas', { how: 'killed', final: true, kin })).body, { ok: true, new: false });
+  assert.deepEqual(await ownRows('Tomas'), after);
+
+  // He thinks again, and what he is told holds the raising.
+  calls = [];
+  const t = await post('/npc/think', { ...me, npcId: id('Tomas'), scene: { place: 'well', places: ['well', 'boathouse'], people: [], gameDay: 12, hour: 12, near: true } });
+  assert.equal(t.status, 200);
+  assert.match(JSON.stringify(calls[0].messages), /Thor called me back from death/);
+});
+
+test('too late, never held, raised by the newcomer', async () => {
+  await died('Tomas');                                  // (a death that was never held is final at once)
+  const late = await raised('Tomas');
+  assert.equal(late.status, 409);
+  assert.equal(late.body.error, 'too_late');
+  assert.deepEqual((await raised('Ketil')).body, { ok: true, new: false });   // (not dead)
+  assert.equal((await raised('Nobody')).status, 404);
+  assert.equal((await post('/npc/raised', { sessionId: me.sessionId, playerId: '777', npcId: id('Aud'), gameDay: 12, by: 'thor' })).status, 403);
+
+  await died('Ragna', { hold: true, knew: [id('Aud')] });
+  await raised('Ragna', { by: '4242', knew: [id('Aud')] });
+  const own = (await memoriesOf('Ragna')).find((m) => m.event_type === 'raised');
+  assert.match(own.note, /The newcomer called me back from death/);
+  assert.doesNotMatch(JSON.stringify(await memoriesOf('Aud')), /4242/);
 });
 
 test('whose world it is, and who is known', async () => {

@@ -491,6 +491,7 @@ const EVENT_WORDS = {
   saw_power: 'I saw {who} do what no human can do.', found_body: 'I found {who} dead.', went_missing: '{who} was gone one morning.',
   saw_deed: '', done_to_me: '', gathering: '', asked_errand: '', errand_done: '', errand_part: '',
   kin_died: '{who} is dead.', knew_died: '{who} is dead.', from_sire: '',
+  raised: '', kin_raised: '{who} lives again.', knew_raised: '{who} lives again.',
 };
 
 // What a memory says, without the day and the feeling.

@@ -108,6 +108,9 @@ before(async () => {
       VALUES ('s_1234567890', 'villager_Tomas', ?, 8, 'killed', '1234567890', ?, 74, 'mortal', 212, 3, 0, ?)`).bind(`Old Tomas ${EVIL}`, `axe ${EVIL}`, now),
     db.prepare(`INSERT INTO deaths (session_id, npc_id, name, game_day, how, killer, thing, age, kind, forgot, mourners, heirs, created_at)
       VALUES ('s_1234567890', 'kindred_Varney', 'Varney', 9, 'sun', '', '', NULL, 'vampire', 40, 1, 1, ?)`).bind(now),
+    // (a death the game still holds: a god may call this one back, so nothing of hers is deleted yet)
+    db.prepare(`INSERT INTO deaths (session_id, npc_id, name, game_day, how, killer, thing, age, kind, forgot, mourners, heirs, created_at)
+      VALUES ('s_1234567890', 'villager_Signe', 'Signe', 9, 'god', 'thor', '', 31, 'mortal', -1, 2, 0, ?)`).bind(now),
     db.prepare("INSERT INTO happenings (session_id, kind, title, text, place, weight, far, game_day, created_at) VALUES ('s_1234567890', 'death', 'Aud is buried', ?, 'the_square', 5, 0, 3, ?)")
       .bind(`Aud was laid in the ground ${EVIL}`, now),
     db.prepare("INSERT INTO pages (session_id, npc_id, keeper, part, title, text, game_day, created_at) VALUES ('s_1234567890', 'villager_Aud', 'skald', 'present', 'The Stranger at the Well', ?, 3, ?)")
@@ -316,7 +319,9 @@ test('session page shows what the village has built, its couples and its childre
 
 test('session page shows the dead: how each died, who did it, and what went with them', async () => {
   const body = await (await get('/s/s_1234567890', { cookie: await cookie() })).text();
-  assert.match(body, /Dei døde \(2\)/);
+  assert.match(body, /Dei døde \(3\)/);
+  assert.match(body, /<td>Signe <span class="tag mortal">menneske<\/span><\/td>[\s\S]{0,200}<td>31<\/td>\s*<td><span class="tag game">ikkje enno: ein gud kan vekkje<\/span><\/td>\s*<td>2<\/td>/);
+  assert.match(body, /I den timen kan ein gud vekkje den døde/);
   assert.match(body, /<td>8<\/td>\s*<td>Old Tomas &lt;script&gt;[^<]* <span class="tag mortal">menneske<\/span><\/td>\s*<td>drepen <span class="dim">\(axe &lt;script&gt;[^<]*\)<\/span><\/td>\s*<td>spelaren<\/td>\s*<td>74<\/td>\s*<td>212<\/td>\s*<td>3<\/td>/);
   assert.match(body, /<td>Varney <span class="tag vampire">vampyr<\/span><\/td>\s*<td>brend av sola<\/td>\s*<td><span class="dim">ingen, eller ukjent<\/span><\/td>\s*<td><\/td>\s*<td>40<\/td>\s*<td>1<\/td>\s*<td>1 barn av blodet<\/td>/);
   // On the villager's own block: the cause where the game has said it, the old mark where it has not.

@@ -48,7 +48,7 @@ import { handleThink, handleTold, handlePrayers, handleAnswer, handleErrand } fr
 import { handleStoryErrand, handleStoryErrandJudged, handleStoryErrandEnded } from './story-routes.js';
 import { handleVillageWork, handleVillageChild, handleVillageGrown, handleVillageState } from './village.js';
 import { handleSessionForget, sessionFitsPlayer } from './saves.js';
-import { handleDied } from './deaths.js';
+import { handleDied, handleRaised } from './deaths.js';
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement,
   goneStatement,
@@ -121,6 +121,7 @@ const GAME_ROUTES = {
   '/world/history': handleHistory,
   '/npc/gone': handleGone,
   '/npc/died': handleDied, // (deaths.js: one is dead: their own memories go, their kin remember)
+  '/npc/raised': handleRaised, // (deaths.js: a god called back one whose death was still held)
   '/world/gathering': handleGathering,
   '/world/book': handleBook,
   '/world/telling': handleTelling,

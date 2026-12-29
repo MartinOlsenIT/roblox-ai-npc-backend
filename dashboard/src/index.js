@@ -407,6 +407,8 @@ function villagePart(rows, part, key) {
 }
 const VERDICT_WORDS = { outlawed: 'fredlaus', fined: 'bot', cleared: 'frikjend' };
 // How somebody died (the backend's deaths.js: the game says it once, their own memories go, their kin remember).
+// deaths.forgot while the game still holds a death (the backend's HELD in src/deaths.js): nothing is deleted yet.
+const HELD = -1;
 const DEATH_WORDS = {
   age: 'alderdom', sickness: 'sjukdom', killed: 'drepen', god: 'slegen ned av ein gud', blood: 'tømd for blod', sun: 'brend av sola',
   stake: 'påle gjennom hjartet', hunter: 'drepen av jegerar', fire: 'eld', beast: 'eit dyr', cold: 'kulde', drowned: 'drukna',
@@ -533,7 +535,7 @@ async function sessionPage(env, sessionId) {
         <span class="tag ${n.kind === 'vampire' ? 'vampire' : 'mortal'}">${n.kind === 'vampire' ? 'vampyr' : 'menneske'}</span>
         <span class="dim">${n.npc_id}</span>
         <span class="dim">· ${mems.length} minne</span>
-        ${diedOf.has(n.npc_id) ? html`<span class="tag">død dag ${diedOf.get(n.npc_id).game_day}: ${DEATH_WORDS[diedOf.get(n.npc_id).how] || diedOf.get(n.npc_id).how}</span>`
+        ${diedOf.has(n.npc_id) ? html`<span class="tag">død dag ${diedOf.get(n.npc_id).game_day}: ${DEATH_WORDS[diedOf.get(n.npc_id).how] || diedOf.get(n.npc_id).how}</span>${diedOf.get(n.npc_id).forgot === HELD ? html` <span class="tag game">kan vekkjast</span>` : ''}`
     : goneOn.has(n.npc_id) ? html`<span class="tag">død og gravlagd, dag ${goneOn.get(n.npc_id)}</span>` : ''}
       </div>
       ${coreList(n.core)}
@@ -632,12 +634,12 @@ async function sessionPage(env, sessionId) {
         <td>${DEATH_WORDS[d.how] || d.how}${d.thing ? html` <span class="dim">(${d.thing})</span>` : ''}</td>
         <td>${d.killer ? whoIs(d.killer) : html`<span class="dim">ingen, eller ukjent</span>`}</td>
         <td>${d.age === null ? '' : d.age}</td>
-        <td>${d.forgot}</td>
+        <td>${d.forgot === HELD ? html`<span class="tag game">ikkje enno: ein gud kan vekkje</span>` : d.forgot}</td>
         <td>${d.mourners}</td>
         <td>${d.heirs > 0 ? html`${d.heirs} barn av blodet` : ''}</td>
       </tr>`)}
     </table>
-    <p class="dim">Når nokon døyr, blir alt den døde sjølv hugsa og tenkte sletta. Det andre hugsar om den døde blir verande, og familie og vener får eit minne om dødsfallet og årsaka. Ein vampyr sitt barn av blodet arvar nokre få av dei tyngste minna.</p>` : ''}
+    <p class="dim">Når nokon døyr, held spelet på den døde sine eigne minne i ein time med speling (klokka står når ingen spelar). I den timen kan ein gud vekkje den døde: då lever dei vidare med alt dei hugsa, og dei sjølve, familien og venene får eit minne om at dei kom tilbake. Etter timen blir alt den døde sjølv hugsa og tenkte sletta. Det andre hugsar om den døde blir verande, og familie og vener får eit minne om dødsfallet og årsaka. Ein vampyr sitt barn av blodet arvar nokre få av dei tyngste minna.</p>` : ''}
     ${feuds.length > 0 ? html`<h2>Blodhemn: hat som kan drepe (${feuds.length})</h2>
     <table>
       <tr><th>Kven</th><th>Hatar</th><th>Tyngste urett</th><th>Sum av tunge urettar</th><th>Kva som held handa</th></tr>

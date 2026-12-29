@@ -112,6 +112,7 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 | `/god/answer` | A god answered a prayer: `granted`, `sign`, `spoke`, `punished`, `refused` (heard, and told no) or `dream` | No |
 | `/npc/errand` | What a villager said in a talk that they would do is done, came to nothing, or the other never came | No |
 | `/npc/died` | Somebody is dead: their own memories and thoughts go, their kin and those who knew them remember the death | No |
+| `/npc/raised` | A god called back one whose death is still held (`hold` on `/npc/died`): the death is taken back, and they and their kin remember it | No |
 | `/session/end` | The player leaves | No |
 | `/session/forget` | The player deleted that save in the game: its whole world goes. Cannot be undone | No |
 | `/world/event` | Something happened that people talk about (a god seen, a body found, a far-off king dead) | No |
@@ -217,6 +218,13 @@ points to real people and places instead of making some up.
 `/npc/gone` (`npcId`, `gameDay`) says that a villager is dead and buried. They stay on
 the others' list, marked as such, and nothing of theirs is deleted. Registering the
 same id again takes the mark away.
+
+The hour of the gods: with `hold: true` on `/npc/died` the village is told and mourns at
+once, and nothing of the dead one's own is deleted yet. The game counts one hour of play
+and then sends the same death with `final: true`, which deletes it as below (and does
+nothing to one who was called back meanwhile). Before that, `/npc/raised` (`npcId`,
+`gameDay`, `by`, and the same `kin` and `knew`) takes the death back. A death that was
+never held, or is final, answers 409 `too_late`.
 
 `/npc/died` (`npcId`, `gameDay`, `how`, and if known `by`, `with`, `age`, `kin`, `knew`)
 says that somebody died, once, at the moment of death. `how` is one of the game's keys
