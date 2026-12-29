@@ -490,12 +490,17 @@ const EVENT_WORDS = {
   prayer_answered: '', prayer_unanswered: '', heard_from: 'Village talk about {who}.',
   saw_power: 'I saw {who} do what no human can do.', found_body: 'I found {who} dead.', went_missing: '{who} was gone one morning.',
   saw_deed: '', done_to_me: '', gathering: '', asked_errand: '', errand_done: '', errand_part: '',
+  kin_died: '{who} is dead.', knew_died: '{who} is dead.', from_sire: '',
 };
 
-export function memoryLine(m, nameOf) {
+// What a memory says, without the day and the feeling.
+export function memoryText(m, nameOf) {
   const what = (Object.hasOwn(EVENT_WORDS, m.eventType) ? EVENT_WORDS[m.eventType] : '{who}').replace('{who}', () => nameOf(m.about));
-  const text = [what.charAt(0).toUpperCase() + what.slice(1), noTags(m.note)].filter(Boolean).join(' ');
-  return `- day ${m.gameDay} (felt ${m.mood}, importance ${m.importance}): ${text}`;
+  return [what.charAt(0).toUpperCase() + what.slice(1), noTags(m.note)].filter(Boolean).join(' ');
+}
+
+export function memoryLine(m, nameOf) {
+  return `- day ${m.gameDay} (felt ${m.mood}, importance ${m.importance}): ${memoryText(m, nameOf)}`;
 }
 
 // The name a character uses for somebody. The Roblox id never gets this far.

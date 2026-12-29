@@ -41,7 +41,11 @@ export function readPlaces(rows) {
   }
 }
 // Who is dead and buried in this world.
-export const goneStatement = (env, sessionId) => env.DB.prepare('SELECT npc_id FROM gone WHERE session_id = ?').bind(sessionId);
+// The dead of a world, with how each died where the game has said so (deaths.js).
+export const goneStatement = (env, sessionId) => env.DB.prepare(
+  `SELECT g.npc_id, g.game_day, d.how FROM gone g LEFT JOIN deaths d ON d.session_id = g.session_id AND d.npc_id = g.npc_id
+   WHERE g.session_id = ?`,
+).bind(sessionId);
 
 // A world's people, each with the game day of their last thought (null when they have none that is kept).
 export const peopleStatement = (env, sessionId) => env.DB.prepare(
@@ -56,11 +60,12 @@ export const MADE_LINGER_DAYS = 3;
 // Everybody but the one who is asked, with what they do. The buried are kept,
 // marked, and last: people still speak of them. today: the game day, when it is known.
 export function otherPeople(npcRows, npcId, goneRows = [], today = null) {
-  const buried = new Set(goneRows.map((r) => r.npc_id));
+  const buried = new Map(goneRows.map((r) => [r.npc_id, r]));
   return npcRows.filter((r) => r.npc_id !== npcId).map((r) => {
     let core = {};
     try { core = JSON.parse(r.core) || {}; } catch { /* a core that cannot be read says nothing */ }
-    const gone = buried.has(r.npc_id);
+    const grave = buried.get(r.npc_id);
+    const gone = Boolean(grave);
     const made = madeOf(core);
     if (made && !gone && Number.isInteger(today)) {
       const heard = Math.max(made.day === null ? -Infinity : made.day, Number.isInteger(r.thought_day) ? r.thought_day : -Infinity);
@@ -68,6 +73,8 @@ export function otherPeople(npcRows, npcId, goneRows = [], today = null) {
     }
     return {
       id: r.npc_id, name: r.name, gone, made: madeOf(core), job: typeof core.job === 'string' ? core.job : '',
+      // (how and when, where the game has said how: deaths.js)
+      died: grave && typeof grave.how === 'string' ? { day: grave.game_day, how: grave.how } : null,
       worksAt: !gone && typeof core.works_at === 'string' ? core.works_at : '',
     };
   }).filter(Boolean).sort((a, b) => Number(a.gone) - Number(b.gone));
@@ -78,7 +85,7 @@ export const toStory = (r) => ({ knows: r.knows, gameDay: r.game_day });
 
 // The world must be this player's. It may be asleep (the player has left): the
 // last things that happened are often told on the way out.
-async function ownWorld(env, path, sessionId, playerId) {
+export async function ownWorld(env, path, sessionId, playerId) {
   const session = await env.DB.prepare('SELECT player_id FROM sessions WHERE id = ?').bind(sessionId).first();
   if (!session) return json({ error: 'session_not_found' }, 404);
   if (session.player_id !== playerId) {

@@ -167,6 +167,18 @@ export function worldLines({ news = [], story = [], today, npcId = '', talk = fa
 // villager who is asked the way makes up a smith, a smithy and the road to it,
 // and the next villager makes up another.
 // people: [{ name, job, worksAt, gone, made }] (not the one who is asked). places: ids.
+// How one who is dead stands in the list of people. died: { day, how } where the game has said how (deaths.js).
+const DIED_OF = {
+  age: 'old age', sickness: 'a sickness', killed: 'killed', god: 'struck down by a god', blood: 'found drained of blood', sun: 'burned by the sun',
+  stake: 'a stake through the heart', hunter: 'killed by hunters', fire: 'fire', beast: 'a beast', cold: 'the cold', drowned: 'drowned',
+  fell: 'a fall', storm: 'the storm', hunger: 'hunger', childbed: 'in childbed',
+};
+export function deadWords(died) {
+  if (!died || !Number.isInteger(died.day)) return ' (dead and buried)';
+  const of = Object.hasOwn(DIED_OF, died.how) ? `: ${DIED_OF[died.how]}` : '';
+  return ` (dead since day ${died.day}${of})`;
+}
+
 export function villageLines({ people = [], places = [] }) {
   const lines = [];
   const known = people.filter((p) => p.name).slice(0, 80);
@@ -180,7 +192,7 @@ export function villageLines({ people = [], places = [] }) {
       const what = [noTags(p.job || ''), p.worksAt ? `at ${noTags(p.worksAt)}` : ''].filter(Boolean).join(', ');
       // One a god made: the whole village knows it, as it knows everything.
       const made = p.made ? ` (not born: ${p.made.by} made them full-grown${p.made.day === null ? '' : `, on day ${p.made.day}`})` : '';
-      lines.push(`- ${noTags(p.name)}${what ? `: ${what}` : ''}${made}${p.gone ? ' (dead and buried)' : ''}`);
+      lines.push(`- ${noTags(p.name)}${what ? `: ${what}` : ''}${made}${p.gone ? deadWords(p.died) : ''}`);
     }
     lines.push('</people>');
   }

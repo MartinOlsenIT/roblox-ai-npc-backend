@@ -48,6 +48,7 @@ import { handleThink, handleTold, handlePrayers, handleAnswer, handleErrand } fr
 import { handleStoryErrand, handleStoryErrandJudged, handleStoryErrandEnded } from './story-routes.js';
 import { handleVillageWork, handleVillageChild, handleVillageGrown, handleVillageState } from './village.js';
 import { handleSessionForget, sessionFitsPlayer } from './saves.js';
+import { handleDied } from './deaths.js';
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement,
   goneStatement,
@@ -119,6 +120,7 @@ const GAME_ROUTES = {
   '/world/story': handleStory,
   '/world/history': handleHistory,
   '/npc/gone': handleGone,
+  '/npc/died': handleDied, // (deaths.js: one is dead: their own memories go, their kin remember)
   '/world/gathering': handleGathering,
   '/world/book': handleBook,
   '/world/telling': handleTelling,
@@ -200,6 +202,7 @@ async function handleRegister(env, body, path) {
     ).bind(sessionId, npcId, name, kind, JSON.stringify(core), now),
     // Whoever is registered is among the living (again: a name can be given to somebody new).
     env.DB.prepare('DELETE FROM gone WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
+    env.DB.prepare('DELETE FROM deaths WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     // Raw chat goes when a player leaves. If a game server crashed and never said
     // so, it goes here, a day later at most.
     env.DB.prepare('DELETE FROM turns WHERE created_at < ?').bind(now - CHAT_KEPT_AT_MOST_MS),

@@ -111,6 +111,7 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 | `/god/prayers` | A god wants to hear the prayers that still wait: each with the villager's trust in that god (0 to 10), their mood and how their earlier prayers fared, and under `answered` the newest twelve answers with the first thought the villager had afterwards | No |
 | `/god/answer` | A god answered a prayer: `granted`, `sign`, `spoke`, `punished`, `refused` (heard, and told no) or `dream` | No |
 | `/npc/errand` | What a villager said in a talk that they would do is done, came to nothing, or the other never came | No |
+| `/npc/died` | Somebody is dead: their own memories and thoughts go, their kin and those who knew them remember the death | No |
 | `/session/end` | The player leaves | No |
 | `/session/forget` | The player deleted that save in the game: its whole world goes. Cannot be undone | No |
 | `/world/event` | Something happened that people talk about (a god seen, a body found, a far-off king dead) | No |
@@ -216,6 +217,25 @@ points to real people and places instead of making some up.
 `/npc/gone` (`npcId`, `gameDay`) says that a villager is dead and buried. They stay on
 the others' list, marked as such, and nothing of theirs is deleted. Registering the
 same id again takes the mark away.
+
+`/npc/died` (`npcId`, `gameDay`, `how`, and if known `by`, `with`, `age`, `kin`, `knew`)
+says that somebody died, once, at the moment of death. `how` is one of the game's keys
+(`age`, `sickness`, `killed`, `god`, `blood`, `sun`, `stake`, `hunter`, `fire`, `beast`,
+`cold`, `drowned`, `fell`, `storm`, `hunger`, `childbed`, `unknown`). `by` is whoever did
+it and is sent only when the village knows: a villager, a god's key or the player's id
+(told as "the newcomer"). `with` is the game's own name of a thing. `kin` is up to twelve
+of `{ id, tie }`, where `tie` is what the dead one was to them (`father`, `mother`,
+`husband`, `wife`, `son`, `daughter`, `brother`, `sister`, `kin`, `sire`, `childe`), and
+`knew` up to twelve ids of those who knew them well.
+
+Everything the dead one carried is deleted: memories, thoughts, beliefs, trust, faith,
+prayers, talks and errands. What others remember of them stays, and so does their name.
+Each of the kin and of those who knew them gets one memory of the death with its cause,
+and when somebody is known to have done it the kin remember that of them too, which
+counts in what the village makes of that one. One of the night folk leaves a little in
+the blood: whoever had them as `sire` keeps three of their heaviest memories, marked as
+not their own. The others' list then says "dead since day 12: old age". No AI is asked.
+The answer is `{ ok, new, forgot, mourners, heirs }`, and saying it twice changes nothing.
 
 `/world/story` takes `checkpoint` (an id), `title`, `gameDay`, and if wanted `knows`:
 one or two sentences on what that step changes for the people of the village. A

@@ -405,6 +405,13 @@ function villagePart(rows, part, key) {
   }
 }
 const VERDICT_WORDS = { outlawed: 'fredlaus', fined: 'bot', cleared: 'frikjend' };
+// How somebody died (the backend's deaths.js: the game says it once, their own memories go, their kin remember).
+const DEATH_WORDS = {
+  age: 'alderdom', sickness: 'sjukdom', killed: 'drepen', god: 'slegen ned av ein gud', blood: 'tømd for blod', sun: 'brend av sola',
+  stake: 'påle gjennom hjartet', hunter: 'drepen av jegerar', fire: 'eld', beast: 'eit dyr', cold: 'kulde', drowned: 'drukna',
+  fell: 'eit fall', storm: 'uvêret', hunger: 'svolt', childbed: 'i barsel', unknown: 'ingen veit',
+};
+
 const NOT_PEOPLE = ['self', 'village', 'nobody', 'player', ''];
 
 function beacon(importance) {
@@ -430,7 +437,7 @@ async function sessionPage(env, sessionId) {
 
   // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
   const none = () => ({ results: [] });
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards, storyErrands, villageRows] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards, storyErrands, villageRows, deaths] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -457,6 +464,10 @@ async function sessionPage(env, sessionId) {
     env.DB.prepare('SELECT npc_id, about, level FROM regards WHERE session_id = ?').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT e.npc_id, e.game_day, e.title, e.blurb, e.shape, e.model, e.state, e.why, e.micro_usd, x.state AS end_state, x.option AS end_option, x.parts AS end_parts FROM story_errands e LEFT JOIN story_errand_ends x ON x.errand_id = e.id WHERE e.session_id = ? ORDER BY e.id DESC LIMIT 40').bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT part, game_day, state FROM village WHERE session_id = ?').bind(sessionId).all().catch(none),
+    env.DB.prepare(
+      `SELECT npc_id, name, game_day, how, killer, thing, age, kind, forgot, mourners, heirs FROM deaths
+       WHERE session_id = ? ORDER BY game_day DESC, created_at DESC LIMIT 200`,
+    ).bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
   const works = villagePart(villageRows.results, 'works', 'works');
@@ -488,6 +499,7 @@ async function sessionPage(env, sessionId) {
   const waiting = prayers.results.filter((p) => p.answer === null).length;
   const heldBy = byNpc(held.results);
   const goneOn = new Map(gone.results.map((g) => [g.npc_id, g.game_day]));
+  const diedOf = new Map(deaths.results.map((d) => [d.npc_id, d]));
 
   // How the village as a whole looks at the player, and at any god or stranger it remembers.
   const today = Math.max(0, ...minds.results.map((m) => m.game_day), ...memories.results.map((m) => m.game_day));
@@ -513,7 +525,8 @@ async function sessionPage(env, sessionId) {
         <span class="tag ${n.kind === 'vampire' ? 'vampire' : 'mortal'}">${n.kind === 'vampire' ? 'vampyr' : 'menneske'}</span>
         <span class="dim">${n.npc_id}</span>
         <span class="dim">· ${mems.length} minne</span>
-        ${goneOn.has(n.npc_id) ? html`<span class="tag">død og gravlagd, dag ${goneOn.get(n.npc_id)}</span>` : ''}
+        ${diedOf.has(n.npc_id) ? html`<span class="tag">død dag ${diedOf.get(n.npc_id).game_day}: ${DEATH_WORDS[diedOf.get(n.npc_id).how] || diedOf.get(n.npc_id).how}</span>`
+    : goneOn.has(n.npc_id) ? html`<span class="tag">død og gravlagd, dag ${goneOn.get(n.npc_id)}</span>` : ''}
       </div>
       ${coreList(n.core)}
       ${mind ? html`<p class="mind"><span class="who">Tenkjer no:</span><span class="tag chat">${mind.mood}</span> <span class="thought">${mind.thought}</span>
@@ -602,6 +615,21 @@ async function sessionPage(env, sessionId) {
         <td>${g.present}</td>
       </tr>`)}
     </table>` : ''}
+    ${deaths.results.length > 0 ? html`<h2>Dei døde (${deaths.results.length})</h2>
+    <table>
+      <tr><th>Dag</th><th>Kven</th><th>Korleis</th><th>Av kven</th><th>Alder</th><th>Eigne minne sletta</th><th>Sørgjande som hugsar</th><th>Arv i blodet</th></tr>
+      ${deaths.results.map((d) => html`<tr>
+        <td>${d.game_day}</td>
+        <td>${d.name || whoIs(d.npc_id)} <span class="tag ${d.kind === 'vampire' ? 'vampire' : 'mortal'}">${d.kind === 'vampire' ? 'vampyr' : 'menneske'}</span></td>
+        <td>${DEATH_WORDS[d.how] || d.how}${d.thing ? html` <span class="dim">(${d.thing})</span>` : ''}</td>
+        <td>${d.killer ? whoIs(d.killer) : html`<span class="dim">ingen, eller ukjent</span>`}</td>
+        <td>${d.age === null ? '' : d.age}</td>
+        <td>${d.forgot}</td>
+        <td>${d.mourners}</td>
+        <td>${d.heirs > 0 ? html`${d.heirs} barn av blodet` : ''}</td>
+      </tr>`)}
+    </table>
+    <p class="dim">Når nokon døyr, blir alt den døde sjølv hugsa og tenkte sletta. Det andre hugsar om den døde blir verande, og familie og vener får eit minne om dødsfallet og årsaka. Ein vampyr sitt barn av blodet arvar nokre få av dei tyngste minna.</p>` : ''}
     ${works.length + couples.length + young.length + grownUp.length > 0 ? html`<h2>Bygda byggjer og veks</h2>
     ${works.length > 0 ? html`<h3>Det byggjarane har reist (${works.length})</h3>
     <table>

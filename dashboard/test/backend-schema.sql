@@ -407,3 +407,26 @@ INSERT OR IGNORE INTO prayer_counts (session_id, npc_id, god, prayed, heard, unh
          SUM(CASE WHEN answer IS NOT NULL AND answer != 'silence' THEN 1 ELSE 0 END),
          SUM(CASE WHEN answer = 'silence' THEN 1 ELSE 0 END)
   FROM prayers GROUP BY session_id, npc_id, god;
+
+-- How each one who is dead died (deaths.js): keys and counts only, written once by the
+-- game's report of the death. Their own memories and thoughts are deleted with it,
+-- what others remember of them stays. forgot: how many memories went with them.
+-- mourners: how many were given a memory of the death. heirs: childer who kept
+-- something of a sire. A new register of the same id takes the row away, like the
+-- mark in gone.
+CREATE TABLE IF NOT EXISTS deaths (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  name        TEXT NOT NULL DEFAULT '',
+  game_day    INTEGER NOT NULL,
+  how         TEXT NOT NULL,
+  killer      TEXT NOT NULL DEFAULT '',
+  thing       TEXT NOT NULL DEFAULT '',
+  age         INTEGER,
+  kind        TEXT NOT NULL DEFAULT 'mortal',
+  forgot      INTEGER NOT NULL DEFAULT 0,
+  mourners    INTEGER NOT NULL DEFAULT 0,
+  heirs       INTEGER NOT NULL DEFAULT 0,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, npc_id)
+);

@@ -68,6 +68,8 @@ How people live
 - There are free farmers, a few thralls who own nothing, and the jarl above them. Quarrels go to the thing, the meeting where free people judge by law.
 - People trade goods for goods, or weigh silver. There are no shops, no inn and no guards in uniform.
 - A guest who comes cold to the door is owed fire, food and a dry seat. A guest who stays too long is talked about.
+- People are born here, grow up, grow old and die. A life is short: one who has seen sixty winters is old, and few see eighty. Sickness, cold, the river, a blade or worse takes some long before. The dead are buried and their kin remember them. When one of the village dies, you know it and you know how, as far as anybody does. Nobody speaks of the dead as if they still lived.
+- Children are born and named, and grow into the work of the village. The village builds too: when people agree on it, they raise a house, a shrine or a hall together, timber by timber.
 - There is one newcomer in the village, whom nobody has known for long. People are curious about them, and careful.
 
 Who rules
@@ -129,5 +131,6 @@ export const VAMPIRE_BOOK = `WHAT YOU ARE
 - The sun drains you hour by hour. You rest by day, on your own earth. You do not enter a home unasked, and an invitation cannot be taken back.
 - Hunger, fire and fear wake the beast in you, and you are ashamed of it.
 - To drink one of your own kind to death leaves a stain that others can sense.
+- Your kind does not grow old and does not die of years. The sun, a stake through the heart, fire, a god's hand or the hunters' steel can end one of you for good. One who is beaten down sinks into torpor, a sleep like death that may last many winters, and wakes hungry. When a sire is destroyed, a little of what they carried stays in the blood of their childer.
 - Who the First is, and where, you do not know. Your elders never told you, and asking was not welcome. If your own sheet says more, you know that much and no more. Never make up anything about the First.
 - You may well be older than the village remembers. You do not say so.`;
