@@ -26,7 +26,7 @@ export const AIMS = ['foe', 'living', 'place', 'self'];
 // What they can be under an order to do, as the game keeps it.
 export const ORDERS = ['follow', 'ward', 'hold', 'guard', 'strike', 'use'];
 // The steps of a talk that only one with something of their own can take.
-export const OWN_STEPS = ['guard', 'strike', 'power'];
+export const OWN_STEPS = ['guard', 'strike', 'power', 'contest'];
 // In a step: whoever is a foe here (the game picks them: the night folk, giants, whoever has drawn on the village).
 export const FOES = 'foes';
 
@@ -162,6 +162,11 @@ export function ownLines(own, { nameOf, lord = false, talk = false, whoId = '' }
       lines.push(`- do "strike": when your lord tells you to strike somebody down: go at the villager in "with" with all you have, until they are down. ` +
         `When they name nobody ("my foes", "them", "whoever comes"), "with" is "${FOES}": you know a foe of your lord when you see one, and you do not ask for names.`);
     }
+    if (master && own.rivals.length) {
+      lines.push('- do "contest": when your lord bids you try your powers against another god of their court, in sport and before their eyes: ' +
+        `"with" is ${own.rivals.map((id) => `${id} (${nameOf(id)})`).join(' or ')}, ` +
+        'or "nobody" when none is named. Nobody is harmed. When it is over it is your lord who says who was the better.');
+    }
     lines.push('If you say that you watch over somebody or something, strike, or use a power, the entry for it is in "then": "stroll" is not it. What none of your powers can do, you say that you cannot.');
   }
   if (!talk && own.will.length) {
@@ -225,6 +230,7 @@ export function ownStep(raw, { own, lord, who, known, at, partner, plain, player
     if (foes) return { do: 'strike', ...plain, with: FOES };
     return villager ? { do: 'strike', ...plain, with: partner } : null;
   }
+  if (raw.do === 'contest') return lord && own.under && own.rivals.length ? { do: 'contest', ...plain, with: own.rivals.includes(partner) ? partner : null } : null;
   if (raw.do === 'power') {
     const power = own.powers.find((p) => p.id === raw.power);
     if (!power) return null;
@@ -249,6 +255,7 @@ export function ownStepWords(step, them, place) {
   switch (step.do) {
     case 'guard': return step.with ? `watch over ${whom}` : place ? `keep watch at ${place}` : 'keep watch here';
     case 'strike': return `strike ${whom} down`;
+    case 'contest': return `try my powers against ${step.with ? whom : 'another god of the court'} in sport, before my lord`;
     case 'power': {
       const name = String(step.power || '').replace(/_/g, ' ');
       if (step.with) return `use my power (${name}) on ${whom}`;

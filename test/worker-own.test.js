@@ -163,6 +163,13 @@ test('a thought knows what they are and the order they are under, and the sky go
   // A mortal champion is told so.
   r = await think(SKY, { own: { under: 'sky', as: 'champion', title: 'the champion', powers: [WIND[0]] } });
   assert.ok(last().includes('You are a mortal still') && last().includes(`It was ${SKY_NAME} who chose you`) && !last().includes('you are a god under them'), last().slice(-900));
+  // Their lord bids two of the court try their powers before him.
+  answer = (name) => (name === 'npc_reply' ? { say: 'Gladly, lord.', action: 'none', regard: 'same', then: [step({ do: 'contest', with: id('Ketil') })] } : null);
+  r = await talk(SKY, 'Bjarni', 'Show me which of you is the stronger.', { speaker: 'sky' }, { own: { ...OWN, rivals: [id('Ketil')] } });
+  assert.deepEqual(r.body.then.map((s) => [s.do, s.with]), [['contest', id('Ketil')]], JSON.stringify(r.body));
+  assert.ok(last().includes('do "contest"') && last().includes(`${id('Ketil')} (Ketil)`));
+  await post('/npc/end-conversation', { ...SKY, npcId: id('Bjarni'), gameDay: 4, speaker: 'sky' });
+  answer = () => null;
   // Thor can stand as the one who raised somebody in an ordinary world.
   r = await talk(PLAIN, 'Bjarni', 'Hold the gate.', { speaker: 'thor' }, { own: { under: 'thor', title: 'a god of the gate' } });
   assert.equal(r.status, 200, JSON.stringify(r.body));

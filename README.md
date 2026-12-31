@@ -236,10 +236,11 @@ own = { under: "sky",                      // the god who raised them and is the
 
 At most 8 powers: `id` a key, `name` 40 and `does` 120 characters, `on` one of `foe`, `living`, `place`, `self`.
 `order.what` is one of `follow`, `ward`, `hold`, `guard`, `strike`, `use`. They are then told what they are, who raised
-them, what each power does and what order they are under, and the answer of a talk (`then`) can carry three steps more:
+them, what each power does and what order they are under, and the answer of a talk (`then`) can carry four steps more:
 
 - `guard` with a villager, or with the one they speak with (stay by them), or with nobody and `at` a place or null (keep watch there, or where they stand)
 - `strike` with a villager or `"foes"` (whoever is a foe there: the game picks): only when their lord is the one speaking
+- `contest` with one of `rivals`, or nobody (the game picks): only on their lord's word
 - `power` with `power` = one of their own ids, and `with` (a villager, the one spoken with, or `"foes"`) or `at` (a place)
   as the power's aim says. A power aimed at a foe is loosed only on their lord's word.
 

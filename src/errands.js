@@ -121,7 +121,7 @@ export function npcReplyTool() {
                   'attack: go at the one in "with" with your fists. act: do the deed in "deed" to the one in "with". ' +
                   'cry_out: shout for help, with the words in "say"; only where you are told that you can. ' +
                   'kill: only when a power holds your mind and they tell you to kill: go to the villager in "with" and strike until they are dead. ' +
-                  'guard, strike, power: only for one who is told of powers or a lord of their own, as it is said there.',
+                  'guard, strike, power, contest: only for one who is told of powers or a lord of their own, as it is said there.',
               },
               at: text('One of the places you can go to, or "here".'),
               with: text('The id of the person the step is about, from the lists you are given. Otherwise "nobody".'),
@@ -211,7 +211,7 @@ export function stepWords(step, nameOf, asker = null) {
     case 'fetch': return `fetch ${them}`;
     case 'cry_out': return 'cry out for help';
     case 'kill': return `kill ${them}`;
-    case 'guard': case 'strike': case 'power': return ownStepWords(step, them, place);
+    case 'guard': case 'strike': case 'power': case 'contest': return ownStepWords(step, them, place);
     case 'talk_to': return `carry word to ${them}`;
     case 'stroll': return place ? `go to ${place}` : 'walk off';
     case 'work': return 'go back to my work';
