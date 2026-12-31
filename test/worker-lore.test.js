@@ -198,10 +198,14 @@ test('nobody who is not of a world can be met in it', async () => {
   // An ordinary world: nobody there is the sky god, and everybody else is who they were.
   calls = [];
   assert.equal((await talk(plain, 'Tomas', 'I am here.', { speaker: 'sky' })).status, 400);
+  assert.equal((await talk(plain, 'Tomas', 'Hear me.', { speaker: 'sky_voice' })).status, 400);
   assert.equal((await think(plain, 'Ketil', { people: ['sky'] })).status, 400);
   assert.equal((await post('/god/voice', { ...plain, god: 'sky', how: 'mind', to: 'all', words: 'Hear me.', gameDay: 4 })).status, 400);
   assert.equal(calls.length, 0);
   for (const who of ['odin', 'loki', 'heimdall', 'wanderer', 'rig']) assert.equal((await talk(plain, 'Tomas', 'I am here.', { speaker: who })).status, 200, who);
+  // Every god who can speak face to face can answer from afar too.
+  for (const who of ['thor_voice', 'hel_voice', 'vidar_voice', 'bragi_voice']) assert.equal((await talk(plain, 'Ketil', 'Hear me.', { speaker: who })).status, 200, who);
+  assert.ok(calls.at(-1).messages.at(-1).content.includes('Bragi, to whom you prayed, speaks inside your head'));
   assert.equal(notOfThisWorld({ sessionId: 'x', message: 'sky', core: { faith: 'odin' }, scene: { place: 'sky' } }, ''), null);
   assert.equal(notOfThisWorld({ scene: { sights: [{ who: 'thor', whom: 'rig' }] } }, 'sky'), 'rig');
 });
@@ -214,6 +218,14 @@ test('the sky god: the player in the shape of a god, with no god\'s name', async
   assert.ok(said.includes('daylight about the head'));
   // What was said to the god shape is remembered about the god shape, apart from the child they knew.
   await post('/npc/end-conversation', { ...sky, npcId: id('Tomas'), gameDay: 4, speaker: 'sky' });
+  // Their voice from afar (an answer to a prayer): nobody stands there.
+  calls = [];
+  const far = await talk(sky, 'Ketil', 'I heard you.', { speaker: 'sky_voice' });
+  assert.equal(far.status, 200);
+  const heard = calls.find((c) => c.tool_choice.name === 'npc_act').messages.at(-1).content;
+  assert.ok(heard.includes(SKY_GOD.voice) && heard.includes('Nobody stands before you') && heard.includes('"the Sky God"'), heard.slice(0, 500));
+  assert.ok(!/the[ _]newcomer/i.test(all(calls[0])));
+  assert.equal((await post('/npc/end-conversation', { ...sky, npcId: id('Ketil'), gameDay: 4, speaker: 'sky_voice' })).status, 200);
   // One who sees them stand there is told what they see, and what they did is told in the story's own words.
   calls = [];
   await think(sky, 'Ketil', { people: ['sky'], sights: [{ what: 'saw_deed', deed: 'power', who: 'sky', power: 'sky_thrumu' }] });

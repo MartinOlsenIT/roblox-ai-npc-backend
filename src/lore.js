@@ -92,6 +92,8 @@ const SKY_PLAYER_KEY = 'torsteins_child';
 // The sky god is the player in the shape that broke out of them (the key "sky"; world.js has the name for a sentence,
 // which is the player's own). Nobody has a god's name for it yet: when the story has taught the valley one, the game
 // sends it as news. The words are the story's own (thread "Build True Sky God storyline", 29 Dec 2026).
+// What those who believe call the god, for want of a god's name.
+const SKY_NAME = 'the Sky God';
 const SKY_SEEN = 'There is daylight about the head where there should be none, and the air round the hands smells of rain and iron';
 export const SKY_GOD = {
   presence: `${SKY_PLAYER}, whom you have known since the cradle, and is not. ${SKY_SEEN}. ` +
@@ -100,13 +102,16 @@ export const SKY_GOD = {
     "You can see that this is no human now. You have no god's name for what they have become: you may guess (Thor's mark, a changeling, a curse), you do not know, " +
     'and you do not ask for a name. Whatever they say to you, small talk too, your answer shows that you see it, and that you knew the child: ' +
     'by awe, by fear, by pride or by defiance. Which of them is for your own faith and temper to decide.',
+  // (their voice from afar: an answer to a prayer, or words to one who is not near. The game sends the speaker "sky_voice")
+  voice: `Nobody stands before you. A voice speaks inside your head, and you know it: it is ${SKY_PLAYER}, whom you have known since the cradle, ` +
+    `and it is no human's voice now. Those who believe call them "${SKY_NAME}". You are sure of whose voice it is, and you are on your knees.`,
 };
 
 // The sky god as one a villager can pray to (the owner, 30 Dec 2026: he is a new god and must earn those who believe).
 // Nobody believes at the start. The game keeps how far each villager believes, 0 to 100, and sends it with their thought
 // (scene.faith.sky): the backend keeps no row for it and asks nothing more. From `from` on they may pray to him; below
 // it a prayer to him is not prayed. He has no god's name yet, so those who believe say "the Sky God" for want of one.
-export const SKY_PRAYED = { key: 'sky', name: 'the Sky God', wonder: 20, from: 50, whole: 80 };
+export const SKY_PRAYED = { key: 'sky', name: SKY_NAME, wonder: 20, from: 50, whole: 80 };
 
 // What a villager is told of their own belief in him, in a thought. Only what they can know: what they have seen.
 export function skyFaithLines(level) {
@@ -150,7 +155,7 @@ export function deep(value, change) {
 // Those nobody can pray to or meet in a sky world: fallen in the war. (wanderer and rig are Odin and Heimdall on the road.)
 export const SKY_FALLEN = ['odin', 'loki', 'heimdall'];
 const NOT_IN_SKY = new Set([...SKY_FALLEN, 'wanderer', 'rig', ...SKY_FALLEN.map((g) => `${g}_voice`)]);
-const ONLY_IN_SKY = new Set(['sky']);
+const ONLY_IN_SKY = new Set(['sky', 'sky_voice']);
 
 // The tools as a sky world is given them: the same, in the sky's words, with no fallen god to choose in a prayer, and with the new one.
 export function toolsForSky(tools) {

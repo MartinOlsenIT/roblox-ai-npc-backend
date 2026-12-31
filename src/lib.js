@@ -75,12 +75,15 @@ export const SPEAKERS = {
   }])),
   // (lore.js: the player in the shape of a god, in a True Sky God save only)
   sky: { about: 'sky', line: SKY_GOD.speaker },
+  sky_voice: { about: 'sky', line: SKY_GOD.voice },
   // A god who answers a prayer from afar.
   odin_voice: { about: 'odin', line: voiceOf('Odin') },
   thor_voice: { about: 'thor', line: voiceOf('Thor') },
   freyja_voice: { about: 'freyja', line: voiceOf('Freyja') },
   loki_voice: { about: 'loki', line: voiceOf('Loki') },
   heimdall_voice: { about: 'heimdall', line: voiceOf('Heimdall') },
+  // (every other god the game lets speak can answer from afar too: Hel, and those Odin and Thor can raise)
+  ...Object.fromEntries(Object.entries(OTHER_GODS).filter(([id]) => id !== 'sky').map(([id, name]) => [`${id}_voice`, { about: id, line: voiceOf(name) }])),
 };
 
 // Somebody who is not of the village and not the newcomer, and who can stand among
