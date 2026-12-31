@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { workerModules } from '../support/worker-modules.js';
-import { loreOf, SKY_WORLD_BOOK, skyBookIsWhole, SKY_WORDS, toSky, fromSky, toolsForSky, notOfThisWorld, answerForSky, SKY_GOD } from '../src/lore.js';
+import { loreOf, SKY_WORLD_BOOK, skyBookIsWhole, SKY_WORDS, toSky, fromSky, toolsForSky, notOfThisWorld, answerForSky, SKY_GOD, SKY_PRAYED, skyFaithLines } from '../src/lore.js';
 import { WORLD_BOOK } from '../src/world.js';
 import { buildSystem } from '../src/lib.js';
 import { POWERS } from '../src/powers.js';
@@ -123,7 +123,7 @@ test('every sentence the sky rewords is still there to be found in the ordinary 
   assert.deepEqual(fromSky({ target: 'torsteins_child', say: "Torstein's child, sit.", steps: [{ with: "Torstein's child", about: 'torsteins_child' }], pray_to: 'odin' }),
     { target: 'the_newcomer', say: "Torstein's child, sit.", steps: [{ with: 'the_newcomer', about: 'the_newcomer' }], pray_to: 'nobody' });
   const tools = toolsForSky([{ name: 't', input_schema: { properties: { pray_to: { enum: ['nobody', 'thor', 'odin', 'frey', 'freyja', 'njord', 'heimdall', 'loki', 'white_christ'] }, mood: { enum: ['calm', 'odin'] }, who: { description: 'the newcomer' } } } }]);
-  assert.deepEqual(tools[0].input_schema.properties.pray_to.enum, ['nobody', 'thor', 'frey', 'freyja', 'njord', 'white_christ']);
+  assert.deepEqual(tools[0].input_schema.properties.pray_to.enum, ['nobody', 'thor', 'frey', 'freyja', 'njord', 'white_christ', 'sky']);
   assert.deepEqual(tools[0].input_schema.properties.mood.enum, ['calm', 'odin'], 'only a list of gods is cut');
   assert.equal(tools[0].input_schema.properties.who.description, "Torstein's child");
 });
@@ -140,7 +140,7 @@ test('a talk and a thought in a sky world carry the sky book, the sky\'s words a
     for (const line of ORDINARY_ONLY) assert.ok(!text.includes(line), `${call.tool_choice.name}: ${line}`);
     assert.ok(!/the[ _]newcomer/i.test(text), `${call.tool_choice.name}: ${(text.match(/.{60}the[ _]newcomer.{40}/i) || [''])[0]}`);
     const thinkTool = call.tools.find((t) => t.name === 'npc_think');
-    assert.deepEqual(thinkTool.input_schema.properties.pray_to.enum, ['nobody', 'thor', 'frey', 'freyja', 'njord', 'white_christ']);
+    assert.deepEqual(thinkTool.input_schema.properties.pray_to.enum, ['nobody', 'thor', 'frey', 'freyja', 'njord', 'white_christ', 'sky']);
   }
   // The same letters every time, tools and book: what Claude keeps a copy of.
   assert.equal(JSON.stringify([mine[0].tools, mine[0].system[0]]), JSON.stringify([mine.at(-1).tools, mine.at(-1).system[0]]));
@@ -157,6 +157,7 @@ test('the same talk and thought in an ordinary world are as they always were', a
     for (const line of SKY_ONLY) assert.ok(!text.includes(line), line);
     assert.ok(!text.includes('Torstein') && !text.includes('torsteins_child'));
     assert.ok(call.tools.find((t) => t.name === 'npc_think').input_schema.properties.pray_to.enum.includes('odin'));
+    assert.ok(!call.tools.find((t) => t.name === 'npc_think').input_schema.properties.pray_to.enum.includes('sky'));
   }
   assert.ok(calls[0].messages.at(-1).content.includes('The one speaking to you is the newcomer.'));
 });
@@ -234,4 +235,64 @@ test('what a sky world is answered says Torstein\'s child, and an ordinary world
   const b = await post('/world/history', sky);
   assert.equal(a.body.events[0].text, 'The newcomer struck a man by the well, and many saw it.');
   assert.equal(b.body.events[0].text, "Torstein's child struck a man by the well, and many saw it.");
+});
+
+// The sky god is a new god: nobody believes at the start, and the game keeps how far each villager has come to believe.
+test('one who believes in the sky god may pray to him, and nobody else does', async () => {
+  const toSkyGod = (name) => (name === 'npc_think' ? { ...PLAIN, pray_to: 'sky', pray_for: 'protection', prayer: 'You who carry the daylight, keep my boat.' } : null);
+  const lastThought = () => calls.filter((c) => c.tool_choice.name === 'npc_think').at(-1).messages.at(-1).content;
+  const prayed = (who) => rows('SELECT npc_id, god, kind FROM prayers WHERE session_id = ? ORDER BY id', who.sessionId);
+  answer = toSkyGod;
+
+  // No word from the game, or too little faith: the thought says nothing of believing, and the prayer is not prayed.
+  await think(sky, 'Tomas');
+  assert.ok(!lastThought().includes(SKY_PRAYED.name) && !lastThought().includes('begun to wonder'));
+  await think(sky, 'Tomas', { faith: { sky: 10 } });
+  assert.ok(!lastThought().includes(SKY_PRAYED.name) && !lastThought().includes('begun to wonder'));
+  // One who wonders is told so, and does not pray to him.
+  await think(sky, 'Tomas', { faith: { sky: 35 } });
+  assert.ok(lastThought().includes(skyFaithLines(35)[0]));
+  assert.ok(lastThought().includes('you do not pray to them') && !lastThought().includes('pray_to "sky"'));
+  assert.deepEqual(await prayed(sky), []);
+
+  // One who believes is told so, and how to pray to him. The prayer is kept under his key.
+  const t = await think(sky, 'Ketil', { faith: { sky: 50 } });
+  assert.equal(t.status, 200);
+  assert.ok(lastThought().includes(skyFaithLines(50)[0]) && lastThought().includes('pray_to "sky"') && lastThought().includes('"the Sky God"'));
+  assert.equal(t.body.prayer.god, 'sky');
+  assert.deepEqual(await prayed(sky), [{ npc_id: id('Ketil'), god: 'sky', kind: 'protection' }]);
+  assert.notEqual(skyFaithLines(50)[0], skyFaithLines(80)[0]);
+  assert.ok(skyFaithLines(90)[0].includes('whole heart'));
+  // Only what a villager can know: no god's name, nothing of the story.
+  for (const level of [35, 50, 90]) assert.ok(!/buri|vi[dð]bl[aá]inn|son of thor|seal/i.test(skyFaithLines(level)[0]));
+
+  // He hears it on his list, and what he answers is remembered in words that name him as the believers do.
+  const list = await post('/god/prayers', sky);
+  assert.deepEqual(list.body.prayers.map((p) => [p.name, p.god]), [['Ketil', 'sky']]);
+  const a = await post('/god/answer', { ...sky, prayerId: t.body.prayer.id, answer: 'granted', gameDay: 4 });
+  assert.equal(a.body.answered, true);
+  const mem = await rows("SELECT about, note FROM memories WHERE session_id = ? AND event_type = 'prayer_answered'", sky.sessionId);
+  assert.deepEqual(mem, [{ about: 'sky', note: 'I prayed to the Sky God for protection, and it was given to me.' }]);
+  // A prayer that still waits is told in the next thought, by the same name.
+  answer = (name) => (name === 'npc_think' ? { ...PLAIN, pray_to: 'sky', pray_for: 'healing', prayer: 'Mend my hand.' } : null);
+  await think(sky, 'Tomas', { faith: { sky: 85 }, gameDay: 5 });
+  answer = () => null;
+  await think(sky, 'Tomas', { faith: { sky: 85 }, gameDay: 5 });
+  assert.ok(lastThought().includes('On day 5 you prayed to the Sky God for healing'), lastThought().slice(-900));
+  assert.ok(!/the[ _]newcomer/i.test(lastThought()));
+
+  // In an ordinary world there is no such god: the same faith is as if never sent, and the prayer is not prayed.
+  answer = toSkyGod;
+  const o = await think(plain, 'Ketil', { faith: { sky: 100 } });
+  assert.equal(o.status, 200);
+  assert.equal(o.body.prayer, null);
+  assert.ok(!lastThought().includes('Sky God') && !lastThought().includes('Torstein') && !lastThought().includes('pray_to "sky"'));
+  assert.deepEqual(await prayed(plain), []);
+
+  // A faith that is not a number from 0 to 100 is refused.
+  for (const bad of [{ sky: 101 }, { sky: -1 }, { sky: 'much' }, { sky: 4.5 }, 'sky', 7]) {
+    assert.equal((await think(sky, 'Tomas', { faith: bad })).status, 400, JSON.stringify(bad));
+  }
+  // A god this backend keeps no such faith for is left out, not refused.
+  assert.equal((await think(sky, 'Tomas', { faith: { frost: 40 }, gameDay: 6 })).status, 200);
 });

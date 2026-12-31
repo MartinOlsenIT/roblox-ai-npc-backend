@@ -21,12 +21,12 @@ import {
   answerNote, silenceNote, asksForSomething, clampFaith, budgetPace, playerPace, nextThinkIn, cutAtWord, guestIn,
 } from './minds.js';
 import { deedMemory } from './deeds.js';
-import { skyMemory } from './minds.js';
+import { skyMemory, isPrayedTo } from './minds.js';
+import { loreOf } from './lore.js';
 import { voicesIn } from './voices.js';
 import { ERRAND, errandLines, errandMemory, readKept, validateErrandReport, errandRegard, movedRegard, regardUpsert } from './errands.js';
 import { standingOf, reputeLines, villageView, viewKey } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
-import { GODS } from './world.js';
 import {
   worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement, goneStatement,
   gatheringStatements, dropGathering, GATHER_OPEN_DAYS,
@@ -218,6 +218,8 @@ export async function handleThink(env, body, path, ctx) {
     if (g.about === npcId) return accusedLines(g, { there, victim, verdictFresh: scene.gameDay - g.gameDay <= GATHER.told });
     return gatherLines(g, { who: nameOf(g.about), there, today: scene.gameDay, why: victim ? `for the killing of ${victim}` : 'for a killing' });
   };
+  // (how far they believe in the sky god, from the game: it counts in a sky world and nowhere else)
+  const skyFaith = loreOf(sessionId) === 'sky' ? scene.skyFaith : null;
   const canPray = mayPray({
     lastPrayerDay: prayerRows.length ? prayerRows[0].game_day : null, gameDay: scene.gameDay, sights: scene.sights,
     shaken: shakenByNews(news, scene.gameDay),
@@ -244,6 +246,7 @@ export async function handleThink(env, body, path, ctx) {
           .slice(0, PRAYERS_IN_A_THOUGHT)
           .map((p) => ({ god: p.god, kind: p.kind, gameDay: p.game_day })),
         canPray,
+        skyFaith,
         spokeLately,
         // (what a god said inside their head or in a dream, for the sight "heard_voice": read from the memories in hand)
         voices: scene.sights.some((x) => x.what === 'heard_voice') ? voicesIn(memoryRows) : {},
@@ -268,7 +271,7 @@ export async function handleThink(env, body, path, ctx) {
   });
 
   const thought = sanitizeThought(input, {
-    scene, playerId, listeners: people.map((p) => p.id), known: npcRows.map((r) => r.npc_id), canPray,
+    scene, playerId, listeners: people.map((p) => p.id), known: npcRows.map((r) => r.npc_id), canPray, skyFaith,
     names: npcRows.map((r) => r.name),
   });
   if (!thought) return json({ error: 'ai_unavailable', nextThinkIn: nextThinkIn(false, pace) }, 502);
@@ -616,7 +619,7 @@ export async function handleAnswer(env, body, path) {
   const prayer = await env.DB.prepare(
     'SELECT id, npc_id, god, kind FROM prayers WHERE id = ? AND session_id = ? AND answer IS NULL',
   ).bind(prayerId, sessionId).first();
-  if (!prayer || !Object.hasOwn(GODS, prayer.god)) return json({ answered: false });
+  if (!prayer || !isPrayedTo(prayer.god)) return json({ answered: false });
 
   // All or nothing: trust, memory and the answer itself are one transaction.
   const how = ANSWERS[answer];

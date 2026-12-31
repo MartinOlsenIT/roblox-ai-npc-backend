@@ -210,6 +210,11 @@ can never be handed the sky book.
 - **Who can be met.** In a sky world nobody prays to Odin, Loki or Heimdall, and a request that names one of them
   (or the two old men on the road, who are Odin and Heimdall) is refused with 400. The player's god shape there has
   the key `sky`, which is refused in every other world.
+- **Who believes.** That god is new, and nobody believes in him at the start. The game keeps how far each villager has
+  come to believe (0 to 100) and sends it with their thought as `scene.faith.sky`: no row, no extra call. From 20 they
+  wonder, from 50 they believe and may pray to him (`pray_to` "sky", kept and answered like any other prayer), from 80
+  he comes before the old gods. He has no god's name yet, so they say "the Sky God". Below 50 a prayer to him is not
+  prayed, and in any other world the number is as if it was never sent.
 
 The owner's page says which lore a world has. `test/worker-lore.test.js` holds the two apart.
 

@@ -14,6 +14,7 @@ import {
   isGuest, isGod, presenceOf, madeLines,
 } from './lib.js';
 import { GODS } from './world.js';
+import { SKY_PRAYED, skyFaithLines, prayedName } from './lore.js';
 import { deedOf, deedLine, deedShakes, ownWords, POWER_WORDS } from './deeds.js';
 import { VOICE, voiceLine } from './voices.js';
 
@@ -261,6 +262,10 @@ export function validateThinkRequest(body) {
   if (scene.gathering !== undefined && typeof scene.gathering !== 'boolean') return fail('bad gathering');
   if (scene.gatherings !== undefined && typeof scene.gatherings !== 'boolean') return fail('bad gatherings');
   if (scene.feuds !== undefined && typeof scene.feuds !== 'boolean') return fail('bad feuds');
+  // How far this villager believes in a god the game keeps the faith of (today only the sky god, in a sky world).
+  if (scene.faith !== undefined && !isPlainObject(scene.faith)) return fail('bad faith');
+  const skyFaith = scene.faith ? scene.faith[SKY_PRAYED.key] : undefined;
+  if (skyFaith !== undefined && !isInt(skyFaith, 0, 100)) return fail('bad faith');
 
   return {
     ok: true,
@@ -286,6 +291,8 @@ export function validateThinkRequest(body) {
         gatherings: scene.gatherings === true,
         // A game whose villagers can kill each other with a weapon, and stand before the thing for it (feuds.js).
         feuds: scene.feuds === true,
+        // 0 to 100, or null. Read only for a sky world (mind-routes.js): in any other it is as if it was never sent.
+        skyFaith: skyFaith === undefined ? null : skyFaith,
       },
     },
   };
@@ -334,7 +341,7 @@ export function mayPray({ lastPrayerDay, gameDay, sights, shaken = false }) {
 // people: [{ id, name, job, temper }] for villagers close by. names: every villager
 // in this world, also the absent and the dead, because most talk is about them.
 // The player shows up only as "the newcomer", never as an id.
-export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [], made = null, beliefs = [], voices = {} }) {
+export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [], made = null, beliefs = [], voices = {}, skyFaith = null }) {
   const nameOf = namer({ playerId, names: { ...names, ...Object.fromEntries(people.map((p) => [p.id, p.name])) } });
   const idFor = (id) => (id === playerId ? NEWCOMER : id);
   const inSight = scene.people.map((id) => {
@@ -381,8 +388,9 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
   ];
   const trust = Object.keys(GODS).filter((g) => faith[g] !== undefined).map((g) => `${GODS[g]}: ${faithWord(faith[g])}`);
   if (trust.length) lines.push(`Your trust in the gods. ${trust.join('. ')}.`);
+  lines.push(...skyFaithLines(skyFaith));
   for (const p of prayers.filter((x) => asksForSomething(x.kind))) {
-    lines.push(`On day ${p.gameDay} you prayed to ${GODS[p.god]} for ${KIND_WORDS[p.kind]}, and you have had no answer yet.`);
+    lines.push(`On day ${p.gameDay} you prayed to ${godName(p.god)} for ${KIND_WORDS[p.kind]}, and you have had no answer yet.`);
   }
   lines.push(
     canPray
@@ -655,14 +663,16 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
 
 // The AI writes "the_newcomer"; the game gets the real id back. "listeners" are
 // the villagers close by, "known" every villager one can speak about.
-export function sanitizeThought(input, { scene, playerId, listeners, known = listeners, canPray, names = [] }) {
+export function sanitizeThought(input, { scene, playerId, listeners, known = listeners, canPray, names = [], skyFaith = null }) {
   if (!isPlainObject(input)) return null;
   const steps = cleanSteps(input.steps, { scene, playerId, listeners, known });
   if (steps.length === 0) steps.push({ do: 'stroll', at: null, with: null, say: '', reply: '', about: null });
 
   let prayer = null;
   const words = cutAtWord(input.prayer, MIND_LIMITS.prayerMax);
-  if (canPray && Object.hasOwn(GODS, input.pray_to) && PRAYER_KINDS.includes(input.pray_for) && words !== '') {
+  // (the sky god is prayed to only by one who believes: skyFaith is null in every world but a sky world)
+  const believes = input.pray_to === SKY_PRAYED.key && Number.isInteger(skyFaith) && skyFaith >= SKY_PRAYED.from;
+  if (canPray && (Object.hasOwn(GODS, input.pray_to) || believes) && PRAYER_KINDS.includes(input.pray_for) && words !== '') {
     prayer = { god: input.pray_to, kind: input.pray_for, words };
   }
 
@@ -696,11 +706,15 @@ export function gossipWeight(about, speakerMemories) {
 // Prayers
 // ---------------------------------------------------------------------------
 
-const asked = ({ god, kind }) => (asksForSomething(kind) ? `I prayed to ${GODS[god]} for ${KIND_WORDS[kind]}` : `I gave thanks to ${GODS[god]}`);
+// A god's name in a sentence about a prayer: one of the ordinary list, or the one only a sky world can pray to.
+export const godName = (key) => (Object.hasOwn(GODS, key) ? GODS[key] : prayedName(key));
+export const isPrayedTo = (key) => godName(key) !== undefined;
+
+const asked = ({ god, kind }) => (asksForSomething(kind) ? `I prayed to ${godName(god)} for ${KIND_WORDS[kind]}` : `I gave thanks to ${godName(god)}`);
 
 export function answerNote(answer, { god, kind }) {
   const { note, thanked } = ANSWERS[answer];
-  return (asksForSomething(kind) ? note : thanked || note).replace('{asked}', asked({ god, kind })).replaceAll('{god}', GODS[god]);
+  return (asksForSomething(kind) ? note : thanked || note).replace('{asked}', asked({ god, kind })).replaceAll('{god}', godName(god));
 }
 
 export function silenceNote({ god, kind }) {

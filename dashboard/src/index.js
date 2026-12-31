@@ -578,7 +578,7 @@ async function sessionPage(env, sessionId) {
         <tr><th>Dag</th><th>Til</th><th>Om</th><th>Orda</th><th>Svar</th><th>Første tanke etter svaret</th></tr>
         ${prayed.map((p) => html`<tr>
           <td>${p.game_day}</td>
-          <td>${p.god}</td>
+          <td>${p.god === 'sky' ? 'Himmelguden' : p.god}</td>
           <td>${p.kind}</td>
           <td class="text">${p.words}</td>
           <td>${p.answer === null ? html`<span class="tag game">ventar på svar</span>` : html`<span class="tag">${ANSWER_WORDS[p.answer] || p.answer}</span>`}</td>

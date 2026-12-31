@@ -102,6 +102,29 @@ export const SKY_GOD = {
     'by awe, by fear, by pride or by defiance. Which of them is for your own faith and temper to decide.',
 };
 
+// The sky god as one a villager can pray to (the owner, 30 Dec 2026: he is a new god and must earn those who believe).
+// Nobody believes at the start. The game keeps how far each villager believes, 0 to 100, and sends it with their thought
+// (scene.faith.sky): the backend keeps no row for it and asks nothing more. From `from` on they may pray to him; below
+// it a prayer to him is not prayed. He has no god's name yet, so those who believe say "the Sky God" for want of one.
+export const SKY_PRAYED = { key: 'sky', name: 'the Sky God', wonder: 20, from: 50, whole: 80 };
+
+// What a villager is told of their own belief in him, in a thought. Only what they can know: what they have seen.
+export function skyFaithLines(level) {
+  if (!Number.isInteger(level) || level < SKY_PRAYED.wonder) return [];
+  const what = `what ${SKY_PLAYER} has become`;
+  if (level < SKY_PRAYED.from) {
+    return [`You have seen ${what} do things no human can do. You have begun to wonder whether a god stands there, a new one that no song names. You are not sure of it, and you do not pray to them.`];
+  }
+  const pray = `(pray_to "${SKY_PRAYED.key}")`;
+  if (level < SKY_PRAYED.whole) {
+    return [`You have come to believe that ${what} is a god: a new god, of the open sky, whom no old song names. Those who believe as you do have begun to say "${SKY_PRAYED.name}", for want of a name. When you pray you may pray to them ${pray} as you would to Thor, and you may hold to the old gods beside them.`];
+  }
+  return [`You believe with your whole heart that ${what} is a god: a new god, of the open sky, whom no old song names, and who walks here among you. Those who believe say "${SKY_PRAYED.name}", for want of a name. When you pray, your prayer goes to them first ${pray}, before the old gods.`];
+}
+
+// The name of a god in a sentence about a prayer, for a key that is not on the ordinary list of gods (world.js).
+export const prayedName = (key) => (key === SKY_PRAYED.key ? SKY_PRAYED.name : undefined);
+
 // Whole sentences first, then the word itself. Each is looked for as it stands in the ordinary prompts:
 // test/worker-lore.test.js fails when one of the sentences is no longer there.
 export const SKY_WORDS = [
@@ -129,7 +152,7 @@ export const SKY_FALLEN = ['odin', 'loki', 'heimdall'];
 const NOT_IN_SKY = new Set([...SKY_FALLEN, 'wanderer', 'rig', ...SKY_FALLEN.map((g) => `${g}_voice`)]);
 const ONLY_IN_SKY = new Set(['sky']);
 
-// The tools as a sky world is given them: the same, in the sky's words, and with no fallen god to choose in a prayer.
+// The tools as a sky world is given them: the same, in the sky's words, with no fallen god to choose in a prayer, and with the new one.
 export function toolsForSky(tools) {
   const walk = (value) => {
     if (typeof value === 'string') return toSky(value);
@@ -139,6 +162,8 @@ export function toolsForSky(tools) {
     // (a list of choices that names Thor and a fallen god is a list of gods)
     if (Array.isArray(out.enum) && out.enum.includes('thor') && SKY_FALLEN.some((g) => out.enum.includes(g))) {
       out.enum = out.enum.filter((g) => !SKY_FALLEN.includes(g));
+      // (and the new god can be chosen. Who may choose him is said in the thought itself, and checked when it comes back)
+      if (!out.enum.includes(SKY_PRAYED.key)) out.enum.push(SKY_PRAYED.key);
     }
     return out;
   };
