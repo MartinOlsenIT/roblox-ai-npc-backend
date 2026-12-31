@@ -227,7 +227,8 @@ own = { under: "sky",                      // the god who raised them and is the
         as: "god",                         // or "champion": a mortal still, lent a power. Left out: "god"
         title: "god of the wind",          // at most 80 characters
         powers: [ { id: "vindr_gust", name: "Gust", does: "throws one foe back with a wall of wind", on: "foe" } ],
-        order: { what: "guard", on: "villager_Solveig", power: "vindr_gust" } }   // the order they are under now, or left out
+        order: { what: "guard", on: "villager_Solveig", power: "vindr_gust" },   // the order they are under now, or left out
+        foes: 2 }                          // how many foes the game sees near them now (0 to 99), or left out
 ```
 
 At most 8 powers: `id` a key, `name` 40 and `does` 120 characters, `on` one of `foe`, `living`, `place`, `self`.

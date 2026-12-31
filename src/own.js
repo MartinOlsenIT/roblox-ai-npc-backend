@@ -32,7 +32,7 @@ export const FOES = 'foes';
 const KEY = /^[A-Za-z0-9_]{1,40}$/;
 // What they are: raised to a god, or a mortal still who was lent a power (a champion).
 export const KINDS = ['god', 'champion'];
-export const NOTHING = { under: '', as: 'god', title: '', powers: [], order: null };
+export const NOTHING = { under: '', as: 'god', title: '', powers: [], order: null, foes: null };
 const has = (own) => Boolean(own && (own.under || own.title || own.powers.length));
 
 const lordName = (key) => prayedName(key) || GODS[key] || OTHER_GODS[key];
@@ -67,7 +67,9 @@ export function readOwn(scene, lore = '') {
     // (an order from a newer game that has no words here is as if there was none)
     if (ORDERS.includes(what)) order = { what, on: on || null, power: powers.find((p) => p.id === power) || null };
   }
-  return { under, as: KINDS.includes(raw.as) ? raw.as : 'god', title, powers, order };
+  // (how many foes the game sees near them now, if it says: 0 is an answer too)
+  if (raw.foes !== undefined && !(Number.isInteger(raw.foes) && raw.foes >= 0 && raw.foes <= 99)) return null;
+  return { under, as: KINDS.includes(raw.as) ? raw.as : 'god', title, powers, order, foes: raw.foes === undefined ? null : raw.foes };
 }
 
 const AIM_WORDS = {
@@ -116,6 +118,11 @@ export function ownLines(own, { nameOf, lord = false, talk = false, whoId = '' }
       lines.push(`YOUR LORD'S ORDER. ${master} has told you to ${words}, and you are about it now. You keep to it until they release you or give you another: ` +
         'nothing you now choose to do takes you from it.');
     }
+  }
+  if (own.foes !== null && own.foes !== undefined) {
+    lines.push(own.foes > 0
+      ? `FOES. ${own.foes === 1 ? 'One foe' : `${own.foes} foes`} of ${master ? 'your lord' : 'yours'} ${own.foes === 1 ? 'is' : 'are'} in sight of you now: the night folk, or others who have come against the valley. In a step they are "${FOES}".`
+      : 'FOES. No foe is in sight of you now.');
   }
   if (lord) {
     lines.push('The one speaking to you now is your lord. You address them as your bond to them makes natural ("lord", "my lord"), seldom by their bare name. ' +

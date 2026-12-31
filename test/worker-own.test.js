@@ -71,6 +71,11 @@ test('what the game says of them is read strictly, and nothing typed gets throug
   }
   assert.deepEqual(readOwn({ own: { ...OWN, order: { what: 'guard', on: id('Solveig') } } }, 'sky').order, { what: 'guard', on: id('Solveig'), power: null });
   assert.equal(readOwn({ own: { ...OWN, order: { what: 'dance' } } }).order, null);
+  assert.equal(readOwn({ own: { ...OWN, foes: 2 } }, 'sky').foes, 2);
+  assert.equal(readOwn({ own: OWN }, 'sky').foes, null);
+  assert.equal(readOwn({ own: { ...OWN, foes: -1 } }), null);
+  assert.ok(ownLines(readOwn({ own: { ...OWN, foes: 2 } }, 'sky'), {}).some((l) => l.startsWith('FOES. 2 foes of your lord are in sight')));
+  assert.ok(ownLines(readOwn({ own: { ...OWN, foes: 0 } }, 'sky'), {}).includes('FOES. No foe is in sight of you now.'));
   assert.deepEqual(ownLines(NOTHING, {}), []);
 });
 
