@@ -90,27 +90,33 @@ export const SKY_PLAYER = "Torstein's child";
 const SKY_PLAYER_KEY = 'torsteins_child';
 
 // The sky god is the player in the shape that broke out of them (the key "sky"; world.js has the name for a sentence,
-// which is the player's own). Nobody has a god's name for it yet: when the story has taught the valley one, the game
-// sends it as news. The words are the story's own (thread "Build True Sky God storyline", 29 Dec 2026).
-// What those who believe call the god, for want of a god's name.
-const SKY_NAME = 'the Sky God';
+// which is the player's own). The words are the story's own (thread "Build True Sky God storyline", 29 Dec 2026).
+// The owner, 31 Dec 2026: the god's name is Buri. "Sky" is no name, and the sky is not all they are god of: the sky, the
+// weather, the upper heavens "etc". And nobody has to SAY the name: each one addresses them as their bond to them makes
+// natural, as a son says father and a subject says lord. So everybody knows the name, and how they use it is their own.
+export const SKY_NAME = 'Buri';
+export const SKY_STYLE = 'god of the sky, of the weather, of the upper heavens, and of more than anybody has yet counted';
+// How one who knew the child addresses the god: by their bond, not by a key.
+const SKY_ADDRESS = `You address them as your bond to them makes natural: one who knew the child may still say "child" or "${SKY_PLAYER}", ` +
+  `one who believes says "lord", and the name ${SKY_NAME} is for when it fits. "Sky" is no name, and you never call them that.`;
 const SKY_SEEN = 'There is daylight about the head where there should be none, and the air round the hands smells of rain and iron';
 export const SKY_GOD = {
   presence: `${SKY_PLAYER}, whom you have known since the cradle, and is not. ${SKY_SEEN}. ` +
-    "No human now: you have no god's name for what stands there, and you can only guess (Thor's mark, a changeling, a curse)",
+    `No human now. It is told that their name is ${SKY_NAME}, and that they are a god; whether you hold that for true is your own (a god, Thor's mark, a changeling, a curse)`,
   speaker: `The one before you, speaking to you, is ${SKY_PLAYER}, whom you have known since the cradle, and is not. ${SKY_SEEN}. ` +
-    "You can see that this is no human now. You have no god's name for what they have become: you may guess (Thor's mark, a changeling, a curse), you do not know, " +
-    'and you do not ask for a name. Whatever they say to you, small talk too, your answer shows that you see it, and that you knew the child: ' +
-    'by awe, by fear, by pride or by defiance. Which of them is for your own faith and temper to decide.',
+    `You can see that this is no human now. It is told that their name is ${SKY_NAME}, and that they are a god: ${SKY_STYLE}. ` +
+    "Whether you hold that for true (a god, Thor's mark, a changeling, a curse) is for your own faith and temper to decide. " +
+    `${SKY_ADDRESS} Whatever they say to you, small talk too, your answer shows that you see it, and that you knew the child: ` +
+    'by awe, by fear, by pride or by defiance.',
   // (their voice from afar: an answer to a prayer, or words to one who is not near. The game sends the speaker "sky_voice")
   voice: `Nobody stands before you. A voice speaks inside your head, and you know it: it is ${SKY_PLAYER}, whom you have known since the cradle, ` +
-    `and it is no human's voice now. Those who believe call them "${SKY_NAME}". You are sure of whose voice it is, and you are on your knees.`,
+    `and it is no human's voice now. It is ${SKY_NAME}, ${SKY_STYLE}. You are sure of whose voice it is, and you are on your knees. ${SKY_ADDRESS}`,
 };
 
 // The sky god as one a villager can pray to (the owner, 30 Dec 2026: he is a new god and must earn those who believe).
 // Nobody believes at the start. The game keeps how far each villager believes, 0 to 100, and sends it with their thought
 // (scene.faith.sky): the backend keeps no row for it and asks nothing more. From `from` on they may pray to him; below
-// it a prayer to him is not prayed. He has no god's name yet, so those who believe say "the Sky God" for want of one.
+// it a prayer to him is not prayed. His name is known to all (SKY_NAME); to believe that he is a god is another thing.
 export const SKY_PRAYED = { key: 'sky', name: SKY_NAME, wonder: 20, from: 50, whole: 80 };
 
 // What a villager is told of their own belief in him, in a thought. Only what they can know: what they have seen.
@@ -118,13 +124,13 @@ export function skyFaithLines(level) {
   if (!Number.isInteger(level) || level < SKY_PRAYED.wonder) return [];
   const what = `what ${SKY_PLAYER} has become`;
   if (level < SKY_PRAYED.from) {
-    return [`You have seen ${what} do things no human can do. You have begun to wonder whether a god stands there, a new one that no song names. You are not sure of it, and you do not pray to them.`];
+    return [`You have seen ${what} do things no human can do. You have begun to wonder whether it is true, what is told: that a god stands there, ${SKY_NAME}. You are not sure of it, and you do not pray to them.`];
   }
   const pray = `(pray_to "${SKY_PRAYED.key}")`;
   if (level < SKY_PRAYED.whole) {
-    return [`You have come to believe that ${what} is a god: a new god, of the open sky, whom no old song names. Those who believe as you do have begun to say "${SKY_PRAYED.name}", for want of a name. When you pray you may pray to them ${pray} as you would to Thor, and you may hold to the old gods beside them.`];
+    return [`You have come to believe that ${what} is a god: ${SKY_NAME}, ${SKY_STYLE}. When you pray you may pray to them ${pray} as you would to Thor, and you may hold to the old gods beside them. In a prayer you address them as one does a god one trusts ("lord", or by name).`];
   }
-  return [`You believe with your whole heart that ${what} is a god: a new god, of the open sky, whom no old song names, and who walks here among you. Those who believe say "${SKY_PRAYED.name}", for want of a name. When you pray, your prayer goes to them first ${pray}, before the old gods.`];
+  return [`You believe with your whole heart that ${what} is a god: ${SKY_NAME}, ${SKY_STYLE}, who walks here among you. When you pray, your prayer goes to them first ${pray}, before the old gods. In a prayer you address them as one does one's own god ("lord", "my lord", or by name).`];
 }
 
 // The name of a god in a sentence about a prayer, for a key that is not on the ordinary list of gods (world.js).
@@ -190,7 +196,7 @@ export const answerForSky = (text) => text.replaceAll('The newcomer', SKY_PLAYER
 // ---------------------------------------------------------------------------
 
 // The fields of a request where somebody is named by key, alone or in a list. Words somebody typed are never looked at.
-const WHO = new Set(['speaker', 'visitor', 'god', 'who', 'whom', 'by', 'about', 'made_by', 'asker', 'partner']);
+const WHO = new Set(['speaker', 'visitor', 'god', 'who', 'whom', 'by', 'about', 'made_by', 'asker', 'partner', 'under']);
 const WHO_LISTS = new Set(['people', 'sees', 'listeners', 'to', 'present']);
 
 // The key of one who is named in this request and is not of this world, or null.

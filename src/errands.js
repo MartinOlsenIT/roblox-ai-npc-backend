@@ -13,6 +13,7 @@
 
 import { validateId, isInt, isPlainObject, speechOnly, noTags, isGuest, presenceOf, SAFETY_MESSAGE } from './lib.js';
 import { STEPS, TALK_STEPS, ACTS, NEWCOMER, MIND_LIMITS, cleanSteps } from './minds.js';
+import { OWN_STEPS, NOTHING, ownStepWords } from './own.js';
 
 export const ERRAND = {
   folkMax: 60,           // the living villagers the game may name in one talk
@@ -111,14 +112,15 @@ export function npcReplyTool() {
             properties: {
               do: {
                 type: 'string',
-                enum: [...TALK_STEPS, ...STEPS.filter((s) => s !== 'watch')],
+                enum: [...TALK_STEPS, ...OWN_STEPS, ...STEPS.filter((s) => s !== 'watch')],
                 description: 'follow: walk with the one you speak with until they send you off. wait: go to the place in "at" (or stay "here") and stay until they come. ' +
                   'lead: walk ahead of them to the place in "at" and show the way. fetch: go and bring back the villager in "with". ' +
                   'talk_to: go to the villager in "with" and say the words in "say" to them (carrying word). stroll: go to the place in "at". ' +
                   'work, rest, go_home, hide: leave this talk for that. kneel: go down on your knees where you stand. flee: run from them. ' +
                   'attack: go at the one in "with" with your fists. act: do the deed in "deed" to the one in "with". ' +
                   'cry_out: shout for help, with the words in "say"; only where you are told that you can. ' +
-                  'kill: only when a power holds your mind and they tell you to kill: go to the villager in "with" and strike until they are dead.',
+                  'kill: only when a power holds your mind and they tell you to kill: go to the villager in "with" and strike until they are dead. ' +
+                  'guard, strike, power: only for one who is told of powers or a lord of their own, as it is said there.',
               },
               at: text('One of the places you can go to, or "here".'),
               with: text('The id of the person the step is about, from the lists you are given. Otherwise "nobody".'),
@@ -126,8 +128,9 @@ export function npcReplyTool() {
               reply: text('For talk_to: what the villager answers, in their own manner, under 140 characters. Otherwise "".'),
               about: text('For talk_to: the id of the person your words are about, or "nobody".'),
               deed: { type: 'string', enum: ['none', ...ACTS], description: 'For act: what you do to them. Otherwise "none".' },
+              power: text('For power: the id of one of your own powers, as you are told them. Otherwise "none".'),
             },
-            required: ['do', 'at', 'with', 'say', 'reply', 'about', 'deed'],
+            required: ['do', 'at', 'with', 'say', 'reply', 'about', 'deed', 'power'],
             additionalProperties: false,
           },
         },
@@ -172,14 +175,14 @@ export function planLines({ scene, playerId, who, folk = [] }) {
 }
 
 // The answer of a talk with a plan, made safe.
-export function sanitizeTalk(input, { scene, playerId, who, listeners, known }) {
+export function sanitizeTalk(input, { scene, playerId, who, listeners, known, own = NOTHING, lord = false }) {
   const empty = { say: '', action: 'none', target: null, then: [], regard: 'same' };
   if (!isPlainObject(input)) return empty;
   const action = REPLY_ACTIONS.includes(input.action) ? input.action : 'none';
   if (action === 'safety_break') return { ...empty, say: SAFETY_MESSAGE, action };
   const then = cleanSteps(input.then, {
     scene: { ...scene, sees: [], people: scene.people.includes(who) ? scene.people : [...scene.people, who] },
-    playerId, listeners, known, talk: { who },
+    playerId, listeners, known, talk: { who }, own, lord,
   });
   if (scene.bound) return { say: speechOnly(input.say), action: 'none', target: null, then, regard: 'same' };
   return { say: speechOnly(input.say), action, target: null, then, regard: REGARDS.includes(input.regard) ? input.regard : 'same' };
@@ -202,6 +205,7 @@ export function stepWords(step, nameOf, asker = null) {
     case 'fetch': return `fetch ${them}`;
     case 'cry_out': return 'cry out for help';
     case 'kill': return `kill ${them}`;
+    case 'guard': case 'strike': case 'power': return ownStepWords(step, them, place);
     case 'talk_to': return `carry word to ${them}`;
     case 'stroll': return place ? `go to ${place}` : 'walk off';
     case 'work': return 'go back to my work';
@@ -220,7 +224,7 @@ export const planWords = (steps, nameOf, asker = null) => steps.map((s) => stepW
 
 // What is kept of a plan: keys only, so that it can outlive the talk it came from.
 // (bound: the power that held their mind when they set out, kept with the first step)
-export const keptSteps = (steps, bound = '') => steps.map((s, i) => ({ do: s.do, at: s.at || null, with: s.with || null, ...(s.deed ? { deed: s.deed } : {}), ...(bound && i === 0 ? { bound } : {}) }));
+export const keptSteps = (steps, bound = '') => steps.map((s, i) => ({ do: s.do, at: s.at || null, with: s.with || null, ...(s.deed ? { deed: s.deed } : {}), ...(s.power ? { power: s.power } : {}), ...(bound && i === 0 ? { bound } : {}) }));
 export const boundOf = (steps) => (steps[0] && BOUNDS.includes(steps[0].bound) ? steps[0].bound : '');
 
 export function readKept(text) {

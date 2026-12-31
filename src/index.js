@@ -42,6 +42,7 @@ import {
 import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
 import { farLines, FARS } from './voices.js';
 import { handleVoice } from './voice-routes.js';
+import { readOwn, ownLines } from './own.js';
 import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine, regardUpsert, boundLines } from './errands.js';
 import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
@@ -240,6 +241,10 @@ async function handleMessage(env, body, path) {
   // What they really did to the one they talk with, as the game saw it (a key, or "none"): deeds.js.
   const did = readDid(body.scene);
   if (did === null) return badRequest(env, path, 'bad scene', body);
+  // What the one spoken to is and can do beyond a mortal, and whether the one who speaks is the god who raised them (own.js).
+  const own = readOwn(body.scene);
+  if (!own) return badRequest(env, path, 'bad scene', body);
+  const lord = Boolean(own.under) && aboutId === own.under;
 
   const npc = await loadNpc(env, sessionId, npcId);
   if (!npc) return json({ error: 'npc_not_found' }, 404);
@@ -321,7 +326,7 @@ async function handleMessage(env, body, path) {
         made: madeOf(JSON.parse(npc.core)),
         names,
         plan: doing.plan ? planLines({ scene: planScene, playerId, who: aboutId, folk }) : null,
-        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound), ...farLines(FARS.includes(body.scene.far) ? body.scene.far : '')],
+        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound), ...ownLines(own, { nameOf: namer({ playerId, names }), lord, talk: doing.plan }), ...farLines(FARS.includes(body.scene.far) ? body.scene.far : '')],
         beliefs: [
           ...beliefLines(
             pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),
@@ -346,7 +351,7 @@ async function handleMessage(env, body, path) {
 
   const folkIds = folk.map((p) => p.id);
   const reply = doing.plan
-    ? sanitizeTalk(input, { scene: planScene, playerId, who: aboutId, listeners: doing.people.filter((id) => folkIds.includes(id)), known: folkIds })
+    ? sanitizeTalk(input, { scene: planScene, playerId, who: aboutId, listeners: doing.people.filter((id) => folkIds.includes(id)), known: folkIds, own, lord })
     : sanitizeReply(input, scene.targets, playerId);
   const then = reply.then || [];
   const nameOf = namer({ playerId, names });

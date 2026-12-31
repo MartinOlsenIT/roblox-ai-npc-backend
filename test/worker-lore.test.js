@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { workerModules } from '../support/worker-modules.js';
-import { loreOf, SKY_WORLD_BOOK, skyBookIsWhole, SKY_WORDS, toSky, fromSky, toolsForSky, notOfThisWorld, answerForSky, SKY_GOD, SKY_PRAYED, skyFaithLines } from '../src/lore.js';
+import { loreOf, SKY_WORLD_BOOK, skyBookIsWhole, SKY_WORDS, toSky, fromSky, toolsForSky, notOfThisWorld, answerForSky, SKY_GOD, SKY_PRAYED, SKY_NAME, skyFaithLines } from '../src/lore.js';
 import { WORLD_BOOK } from '../src/world.js';
 import { buildSystem } from '../src/lib.js';
 import { POWERS } from '../src/powers.js';
@@ -210,12 +210,14 @@ test('nobody who is not of a world can be met in it', async () => {
   assert.equal(notOfThisWorld({ scene: { sights: [{ who: 'thor', whom: 'rig' }] } }, 'sky'), 'rig');
 });
 
-test('the sky god: the player in the shape of a god, with no god\'s name', async () => {
+test('the sky god: the player in the shape of a god, whose name all know and each uses as their bond makes natural', async () => {
   const r = await talk(sky, 'Tomas', 'Do you know me?', { speaker: 'sky' }, { people: ['sky'] });
   assert.equal(r.status, 200);
   const said = calls.find((c) => c.tool_choice.name === 'npc_act').messages.at(-1).content;
   assert.ok(said.includes(SKY_GOD.speaker), said.slice(0, 400));
   assert.ok(said.includes('daylight about the head'));
+  assert.ok(said.includes(`their name is ${SKY_NAME}`) && said.includes('of the weather') && said.includes('as your bond to them makes natural') && said.includes('"Sky" is no name'));
+  assert.ok(calls[0].system[0].text.includes('An id from a list is never a name'));
   // What was said to the god shape is remembered about the god shape, apart from the child they knew.
   await post('/npc/end-conversation', { ...sky, npcId: id('Tomas'), gameDay: 4, speaker: 'sky' });
   // Their voice from afar (an answer to a prayer): nobody stands there.
@@ -223,7 +225,7 @@ test('the sky god: the player in the shape of a god, with no god\'s name', async
   const far = await talk(sky, 'Ketil', 'I heard you.', { speaker: 'sky_voice' });
   assert.equal(far.status, 200);
   const heard = calls.find((c) => c.tool_choice.name === 'npc_act').messages.at(-1).content;
-  assert.ok(heard.includes(SKY_GOD.voice) && heard.includes('Nobody stands before you') && heard.includes('"the Sky God"'), heard.slice(0, 500));
+  assert.ok(heard.includes(SKY_GOD.voice) && heard.includes('Nobody stands before you') && heard.includes(`It is ${SKY_NAME}, god of the sky`), heard.slice(0, 500));
   assert.ok(!/the[ _]newcomer/i.test(all(calls[0])));
   assert.equal((await post('/npc/end-conversation', { ...sky, npcId: id('Ketil'), gameDay: 4, speaker: 'sky_voice' })).status, 200);
   // One who sees them stand there is told what they see, and what they did is told in the story's own words.
@@ -270,13 +272,13 @@ test('one who believes in the sky god may pray to him, and nobody else does', as
   // One who believes is told so, and how to pray to him. The prayer is kept under his key.
   const t = await think(sky, 'Ketil', { faith: { sky: 50 } });
   assert.equal(t.status, 200);
-  assert.ok(lastThought().includes(skyFaithLines(50)[0]) && lastThought().includes('pray_to "sky"') && lastThought().includes('"the Sky God"'));
+  assert.ok(lastThought().includes(skyFaithLines(50)[0]) && lastThought().includes('pray_to "sky"') && lastThought().includes(`is a god: ${SKY_NAME}, god of the sky`));
   assert.equal(t.body.prayer.god, 'sky');
   assert.deepEqual(await prayed(sky), [{ npc_id: id('Ketil'), god: 'sky', kind: 'protection' }]);
   assert.notEqual(skyFaithLines(50)[0], skyFaithLines(80)[0]);
   assert.ok(skyFaithLines(90)[0].includes('whole heart'));
-  // Only what a villager can know: no god's name, nothing of the story.
-  for (const level of [35, 50, 90]) assert.ok(!/buri|vi[dð]bl[aá]inn|son of thor|seal/i.test(skyFaithLines(level)[0]));
+  // Only what a villager can know: the name that is told, and nothing of the story.
+  for (const level of [35, 50, 90]) assert.ok(skyFaithLines(level)[0].includes(SKY_NAME) && !/vi[dð]bl[aá]inn|son of thor|seal/i.test(skyFaithLines(level)[0]));
 
   // He hears it on his list, and what he answers is remembered in words that name him as the believers do.
   const list = await post('/god/prayers', sky);
@@ -284,13 +286,13 @@ test('one who believes in the sky god may pray to him, and nobody else does', as
   const a = await post('/god/answer', { ...sky, prayerId: t.body.prayer.id, answer: 'granted', gameDay: 4 });
   assert.equal(a.body.answered, true);
   const mem = await rows("SELECT about, note FROM memories WHERE session_id = ? AND event_type = 'prayer_answered'", sky.sessionId);
-  assert.deepEqual(mem, [{ about: 'sky', note: 'I prayed to the Sky God for protection, and it was given to me.' }]);
+  assert.deepEqual(mem, [{ about: 'sky', note: `I prayed to ${SKY_NAME} for protection, and it was given to me.` }]);
   // A prayer that still waits is told in the next thought, by the same name.
   answer = (name) => (name === 'npc_think' ? { ...PLAIN, pray_to: 'sky', pray_for: 'healing', prayer: 'Mend my hand.' } : null);
   await think(sky, 'Tomas', { faith: { sky: 85 }, gameDay: 5 });
   answer = () => null;
   await think(sky, 'Tomas', { faith: { sky: 85 }, gameDay: 5 });
-  assert.ok(lastThought().includes('On day 5 you prayed to the Sky God for healing'), lastThought().slice(-900));
+  assert.ok(lastThought().includes(`On day 5 you prayed to ${SKY_NAME} for healing`), lastThought().slice(-900));
   assert.ok(!/the[ _]newcomer/i.test(lastThought()));
 
   // In an ordinary world there is no such god: the same faith is as if never sent, and the prayer is not prayed.
@@ -298,7 +300,7 @@ test('one who believes in the sky god may pray to him, and nobody else does', as
   const o = await think(plain, 'Ketil', { faith: { sky: 100 } });
   assert.equal(o.status, 200);
   assert.equal(o.body.prayer, null);
-  assert.ok(!lastThought().includes('Sky God') && !lastThought().includes('Torstein') && !lastThought().includes('pray_to "sky"'));
+  assert.ok(!lastThought().includes(SKY_NAME) && !lastThought().includes('Torstein') && !lastThought().includes('pray_to "sky"'));
   assert.deepEqual(await prayed(plain), []);
 
   // A faith that is not a number from 0 to 100 is refused.

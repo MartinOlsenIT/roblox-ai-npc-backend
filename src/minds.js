@@ -17,6 +17,7 @@ import { GODS } from './world.js';
 import { SKY_PRAYED, skyFaithLines, prayedName } from './lore.js';
 import { deedOf, deedLine, deedShakes, ownWords, POWER_WORDS } from './deeds.js';
 import { VOICE, voiceLine } from './voices.js';
+import { OWN_STEPS, NOTHING, readOwn, ownLines, ownStep } from './own.js';
 
 // ---------------------------------------------------------------------------
 // Fixed lists. The AI and the game can only pick from these.
@@ -266,6 +267,9 @@ export function validateThinkRequest(body) {
   if (scene.faith !== undefined && !isPlainObject(scene.faith)) return fail('bad faith');
   const skyFaith = scene.faith ? scene.faith[SKY_PRAYED.key] : undefined;
   if (skyFaith !== undefined && !isInt(skyFaith, 0, 100)) return fail('bad faith');
+  // What they are and can do beyond a mortal, and the order they are under (own.js).
+  const own = readOwn(scene);
+  if (!own) return fail('bad own');
 
   return {
     ok: true,
@@ -293,6 +297,7 @@ export function validateThinkRequest(body) {
         feuds: scene.feuds === true,
         // 0 to 100, or null. Read only for a sky world (mind-routes.js): in any other it is as if it was never sent.
         skyFaith: skyFaith === undefined ? null : skyFaith,
+        own,
       },
     },
   };
@@ -389,6 +394,7 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
   const trust = Object.keys(GODS).filter((g) => faith[g] !== undefined).map((g) => `${GODS[g]}: ${faithWord(faith[g])}`);
   if (trust.length) lines.push(`Your trust in the gods. ${trust.join('. ')}.`);
   lines.push(...skyFaithLines(skyFaith));
+  lines.push(...ownLines(scene.own || NOTHING, { nameOf }));
   for (const p of prayers.filter((x) => asksForSomething(x.kind))) {
     lines.push(`On day ${p.gameDay} you prayed to ${godName(p.god)} for ${KIND_WORDS[p.kind]}, and you have had no answer yet.`);
   }
@@ -580,7 +586,8 @@ export const TALK_STEPS = ['follow', 'wait', 'lead', 'fetch', 'cry_out', 'kill']
 // The steps of a plan, made safe: only places, people and deeds that are really there.
 // "talk" is set when the plan comes out of a talk: {who: the one spoken with}. Then one may also follow them, wait for
 // them, lead them or fetch somebody, and carry word to a villager who is not close by (the game walks them there).
-export function cleanSteps(rawSteps, { scene, playerId, listeners, known = listeners, talk = null }) {
+// own, lord: what the one who answers has of their own, and whether the one they speak with is their lord (own.js).
+export function cleanSteps(rawSteps, { scene, playerId, listeners, known = listeners, talk = null, own = NOTHING, lord = false }) {
   const real = (id) => (typeof id === 'string' && /^the[ _]newcomer$/i.test(id) ? playerId : id);
   const steps = [];
 
@@ -590,6 +597,12 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
     const at = scene.places.includes(raw.at) ? raw.at : null;
     const say = spoken(raw.say);
     const partner = real(raw.with);
+    if (talk && OWN_STEPS.includes(raw.do)) {
+      if (steps.some((s) => s.do === raw.do)) continue;
+      const step = ownStep(raw, { own, lord, who: talk.who, known, at, partner, plain: { at: null, with: talk.who, say, reply: '', about: null } });
+      if (step) steps.push(step);
+      continue;
+    }
     if (talk && TALK_STEPS.includes(raw.do)) {
       const plain = { at: null, with: talk.who, say, reply: '', about: null };
       // (one of each is enough: nobody follows twice)

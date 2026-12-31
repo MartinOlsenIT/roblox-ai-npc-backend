@@ -213,8 +213,33 @@ can never be handed the sky book.
 - **Who believes.** That god is new, and nobody believes in him at the start. The game keeps how far each villager has
   come to believe (0 to 100) and sends it with their thought as `scene.faith.sky`: no row, no extra call. From 20 they
   wonder, from 50 they believe and may pray to him (`pray_to` "sky", kept and answered like any other prayer), from 80
-  he comes before the old gods. He has no god's name yet, so they say "the Sky God". Below 50 a prayer to him is not
-  prayed, and in any other world the number is as if it was never sent.
+  he comes before the old gods. Everybody knows the name that is told of him; to believe he is a god is another thing.
+  Nobody is made to say the name: each one addresses him, and everybody else, as their bond makes natural (lord, child,
+  friend). Below 50 a prayer to him is not prayed, and in any other world the number is as if it was never sent.
+
+### One who has powers of their own
+
+A god can raise a mortal to a god under them, or lend one a power. The game keeps that, and says it with each talk and
+thought of theirs as `scene.own` (the game's own fixed words, never anything typed; the backend keeps no row):
+
+```
+own = { under: "sky",                      // the god who raised them and is their lord (a god's key), or left out
+        title: "god of the wind",          // at most 80 characters
+        powers: [ { id: "vindr_gust", name: "Gust", does: "throws one foe back with a wall of wind", on: "foe" } ],
+        order: { what: "guard", on: "villager_Solveig", power: "vindr_gust" } }   // the order they are under now, or left out
+```
+
+At most 8 powers: `id` a key, `name` 40 and `does` 120 characters, `on` one of `foe`, `living`, `place`, `self`.
+`order.what` is one of `follow`, `ward`, `hold`, `guard`, `strike`, `use`. They are then told what they are, who raised
+them, what each power does and what order they are under, and the answer of a talk (`then`) can carry three steps more:
+
+- `guard` with a villager, or with the one they speak with (stay by them)
+- `strike` with a villager or `"foes"` (whoever is a foe there: the game picks): only when their lord is the one speaking
+- `power` with `power` = one of their own ids, and `with` (a villager, the one spoken with, or `"foes"`) or `at` (a place)
+  as the power's aim says. A power aimed at a foe is loosed only on their lord's word.
+
+Their lord speaks when the talk's `speaker` is the god in `under`. What their lord tells them to do they do. The game
+carries the steps out and reports the errand as any other. `test/worker-own.test.js`.
 
 The owner's page says which lore a world has. `test/worker-lore.test.js` holds the two apart.
 

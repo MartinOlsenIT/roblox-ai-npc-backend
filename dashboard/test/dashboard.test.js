@@ -248,7 +248,7 @@ test('each of a player\'s saves is a world of its own on the overview, with its 
   await db.prepare('INSERT INTO npcs (session_id, npc_id, name, kind, core, created_at) VALUES (?, ?, ?, ?, ?, ?)').bind('s_1234567890_3_sky', 'villager_Ketil', 'Ketil', 'mortal', '{}', now).run();
   await db.prepare('INSERT INTO prayers (session_id, npc_id, god, kind, words, game_day, created_at, answer) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind('s_1234567890_3_sky', 'villager_Ketil', 'sky', 'protection', 'Keep my boat.', 4, now, null).run();
   const skyPrayers = await (await get('/s/s_1234567890_3_sky', { cookie: await cookie() })).text();
-  assert.match(skyPrayers, /<td>Himmelguden<\/td>\s*<td>protection<\/td>/);
+  assert.match(skyPrayers, /<td>Buri \(himmelguden\)<\/td>\s*<td>protection<\/td>/);
   await db.prepare("DELETE FROM prayers WHERE session_id = 's_1234567890_3_sky'").run();
   await db.prepare("DELETE FROM npcs WHERE session_id = 's_1234567890_3_sky'").run();
   await db.prepare("DELETE FROM sessions WHERE id IN ('s_1234567890_2', 's_1234567890_3_sky')").run();

@@ -1,0 +1,177 @@
+// What one is and can do, beyond a mortal (2026-12-31). Pure logic: no network and no database here.
+//
+// The owner: one who has been raised to a god, or given a power, must know it. They must know what their own powers
+// are, and when the one who raised them tells them to watch over somebody, strike somebody down or put a power to
+// use, they do it in the world, so that they are more than talk.
+//
+// The game keeps who has been raised and what they can do, and sends it with each talk and thought (scene.own): the
+// game's own fixed words, never anything typed. The backend keeps no row for it. It words it for the AI, and lets the
+// answer of a talk carry three steps more: guard somebody, strike somebody down, use one of their own powers.
+// It is general: any god can stand as the one who raised them (the sky god in a sky world, Odin or Thor in another).
+
+import { cleanText, validateId, isPlainObject, noTags } from './lib.js';
+import { GODS, OTHER_GODS } from './world.js';
+import { prayedName } from './lore.js';
+
+export const OWN = {
+  powersMax: 8,
+  titleMax: 80,
+  nameMax: 40,
+  doesMax: 120,
+};
+
+// What a power is aimed at.
+export const AIMS = ['foe', 'living', 'place', 'self'];
+// What they can be under an order to do, as the game keeps it.
+export const ORDERS = ['follow', 'ward', 'hold', 'guard', 'strike', 'use'];
+// The steps of a talk that only one with something of their own can take.
+export const OWN_STEPS = ['guard', 'strike', 'power'];
+// In a step: whoever is a foe here (the game picks them: the night folk, giants, whoever has drawn on the village).
+export const FOES = 'foes';
+
+const KEY = /^[A-Za-z0-9_]{1,40}$/;
+export const NOTHING = { under: '', title: '', powers: [], order: null };
+const has = (own) => Boolean(own && (own.under || own.title || own.powers.length));
+
+const lordName = (key) => prayedName(key) || GODS[key] || OTHER_GODS[key];
+
+// scene.own, from the game. undefined: nothing of their own. null: the scene is wrong.
+export function readOwn(scene) {
+  const raw = scene.own;
+  if (raw === undefined) return NOTHING;
+  if (!isPlainObject(raw)) return null;
+  // (a god from a newer game that the backend has no name for is no lord here)
+  if (raw.under !== undefined && typeof raw.under !== 'string') return null;
+  const under = typeof raw.under === 'string' && lordName(raw.under) ? raw.under : '';
+  if (raw.title !== undefined && typeof raw.title !== 'string') return null;
+  const title = noTags(cleanText(raw.title || '', OWN.titleMax));
+
+  if (raw.powers !== undefined && (!Array.isArray(raw.powers) || raw.powers.length > OWN.powersMax)) return null;
+  const powers = [];
+  for (const p of raw.powers || []) {
+    if (!isPlainObject(p) || typeof p.id !== 'string' || !KEY.test(p.id) || typeof p.does !== 'string') return null;
+    if (p.name !== undefined && typeof p.name !== 'string') return null;
+    const does = noTags(cleanText(p.does, OWN.doesMax));
+    if (!does || powers.some((x) => x.id === p.id)) continue;
+    powers.push({ id: p.id, name: noTags(cleanText(p.name || '', OWN.nameMax)), does, on: AIMS.includes(p.on) ? p.on : 'self' });
+  }
+
+  let order = null;
+  if (raw.order !== undefined && raw.order !== null) {
+    if (!isPlainObject(raw.order)) return null;
+    const { what, on, power } = raw.order;
+    if (on !== undefined && on !== null && !validateId(on)) return null;
+    // (an order from a newer game that has no words here is as if there was none)
+    if (ORDERS.includes(what)) order = { what, on: on || null, power: powers.find((p) => p.id === power) || null };
+  }
+  return { under, title, powers, order };
+}
+
+const AIM_WORDS = {
+  foe: 'aimed at a foe',
+  living: 'laid on one of the living',
+  place: 'worked on a place',
+  self: 'worked on yourself',
+};
+const powerName = (p) => (p.name ? `${p.id} ("${p.name}")` : p.id);
+
+function orderWords(order, nameOf) {
+  const them = order.on ? nameOf(order.on) : null;
+  switch (order.what) {
+    case 'follow': return 'follow them wherever they go';
+    case 'ward': return 'stay by them and keep all harm from them';
+    case 'hold': return 'hold the place where you stand';
+    case 'guard': return them ? `watch over ${them} and keep them from harm` : null;
+    case 'strike': return them ? `strike ${them} down` : 'strike down their foes';
+    case 'use': return order.power ? `use your power ${powerName(order.power)}${them ? ` on ${them}` : ''}` : null;
+    default: return null;
+  }
+}
+
+// What they are told of themselves, in a talk and in a thought.
+// lord: the one who speaks to them is the one who raised them (a talk). talk: the answer can carry steps.
+export function ownLines(own, { nameOf, lord = false, talk = false } = {}) {
+  if (!has(own)) return [];
+  const master = own.under ? lordName(own.under) : null;
+  const lines = [];
+  lines.push(master
+    ? `WHAT YOU ARE NOW. You are no mortal any more${own.title ? `: you are ${own.title}` : ''}. It was ${master} who raised you, out of the mortal you were, ` +
+      'and they are your lord: you are a god under them, and your power is a share of theirs. You remember your mortal life, your kin and the valley, and you are still yourself, ' +
+      'with your own temper and your own mind. You do not speak as a villager awed by a god: you speak as one who has been lifted, who serves, and who knows what that is worth.'
+    : `WHAT YOU ARE NOW. ${own.title ? `You are ${own.title}. ` : ''}There is power in you that no mortal has, and you know it.`);
+  if (own.powers.length) {
+    lines.push('YOUR OWN POWERS. You have these and no others, and each does only what is said of it. You know them as you know your own hands:');
+    for (const p of own.powers) lines.push(`- ${powerName(p)}: ${p.does} (${AIM_WORDS[p.on]})`);
+  }
+  if (own.order && master) {
+    const words = orderWords(own.order, nameOf);
+    if (words) {
+      lines.push(`YOUR LORD'S ORDER. ${master} has told you to ${words}, and you are about it now. You keep to it until they release you or give you another: ` +
+        'nothing you now choose to do takes you from it.');
+    }
+  }
+  if (lord) {
+    lines.push('The one speaking to you now is your lord. You address them as your bond to them makes natural ("lord", "my lord"), seldom by their bare name. ' +
+      'You may speak your mind to them, plainly and briefly, as a trusted one does. But what your lord tells you to do, you do, if there is a step for it: ' +
+      'the action is not "refuse", and the step is in "then".');
+  }
+  if (talk) {
+    lines.push('STEPS OF YOUR OWN, besides the others:');
+    lines.push('- guard: watch over the one in "with" and keep them from harm, until you are told otherwise. To stay by the one you speak with, "with" is their own id.');
+    if (own.powers.length) {
+      lines.push('- power: use one of your own powers: its id in "power", the one it is for in "with", or the place in "at". ' +
+        `For a power aimed at a foe, "with" may also be "${FOES}": whoever is a foe here. A power aimed at a foe you loose only when your lord tells you to.`);
+    }
+    if (master) lines.push(`- strike: only when your lord tells you to strike somebody down: go at the villager in "with" (or "${FOES}") with all you have, until they are down.`);
+    lines.push('If you say that you watch over somebody, strike or use a power, the step for it is in "then". What none of your powers can do, you say that you cannot.');
+  }
+  return lines;
+}
+
+// One of the three steps, made safe, or null.
+// partner: the id the AI wrote in "with" (already turned to a real id). ctx: { own, lord, who (spoken with), known (living villagers) }.
+export function ownStep(raw, { own, lord, who, known, at, partner, plain }) {
+  if (!has(own)) return null;
+  const villager = known.includes(partner) && partner !== who;
+  const foes = raw.with === FOES;
+  if (raw.do === 'guard') {
+    if (villager) return { do: 'guard', ...plain, with: partner };
+    return partner === who ? { do: 'guard', ...plain } : null;
+  }
+  if (raw.do === 'strike') {
+    if (!lord || !own.under) return null;
+    if (foes) return { do: 'strike', ...plain, with: FOES };
+    return villager ? { do: 'strike', ...plain, with: partner } : null;
+  }
+  if (raw.do === 'power') {
+    const power = own.powers.find((p) => p.id === raw.power);
+    if (!power) return null;
+    const step = { do: 'power', ...plain, with: null, power: power.id };
+    if (power.on === 'self') return step;
+    if (power.on === 'place') return { ...step, at };
+    if (power.on === 'foe') {
+      if (!lord) return null;
+      if (foes) return { ...step, with: FOES };
+      return villager ? { ...step, with: partner } : null;
+    }
+    // (laid on one of the living: a villager, or the one they speak with)
+    if (villager) return { ...step, with: partner };
+    return partner === who ? { ...step, with: who } : null;
+  }
+  return null;
+}
+
+// A step of their own in plain words, as in "I would ...". them: the name, or "them" for the one it was said to.
+export function ownStepWords(step, them, place) {
+  const whom = step.with === FOES ? 'their foes' : them;
+  switch (step.do) {
+    case 'guard': return `watch over ${whom}`;
+    case 'strike': return `strike ${whom} down`;
+    case 'power': {
+      const name = String(step.power || '').replace(/_/g, ' ');
+      if (step.with) return `use my power (${name}) on ${whom}`;
+      return place ? `use my power (${name}) at ${place}` : `use my power (${name})`;
+    }
+    default: return null;
+  }
+}
