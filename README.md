@@ -228,7 +228,9 @@ own = { under: "sky",                      // the god who raised them and is the
         title: "god of the wind",          // at most 80 characters
         powers: [ { id: "vindr_gust", name: "Gust", does: "throws one foe back with a wall of wind", on: "foe" } ],
         order: { what: "guard", on: "villager_Solveig", power: "vindr_gust" },   // the order they are under now, or left out
-        foes: 2 }                          // how many foes the game sees near them now (0 to 99), or left out
+        foes: 2,                           // how many foes the game sees near them now (0 to 99), or left out
+        will: ["seek_lord", "power", "strike"],   // what they may do unasked just now, in a thought. Left out: nothing
+        free: ["vindr_gust"] }             // which of their powers would do something now. Left out: all of them
 ```
 
 At most 8 powers: `id` a key, `name` 40 and `does` 120 characters, `on` one of `foe`, `living`, `place`, `self`.
@@ -245,6 +247,16 @@ nothing is refused. Their lord speaks when the talk's `speaker` is the god in `u
 carries the steps out and reports the errand as any other. `test/worker-own.test.js`.
 
 The owner's page says which lore a world has. `test/worker-lore.test.js` holds the two apart.
+
+### Of their own will
+
+With `will`, a thought can carry three steps more: `seek_lord` (they go to the one who raised them, wherever that is, and say what is in `say`; `with` is the lord's key, and `tellId` goes to `/npc/told` when it was said, so that they never come with the same thing twice), `power` (one of the powers in `free`) and `strike` (`with` is always `"foes"`). Of their own will they harm only foes: a villager is struck only on the lord's word, in a talk. The game keeps the pauses, by leaving a key out of `will`.
+
+## Whims and pastimes
+
+Most days a villager is up to something (`src/whims.js`): a bad verse they are proud of, a wrestling bout to settle, a goose in a dream. It is drawn from a list by who they are and which day it is, so it costs no call and no row, and it is the same in a thought and in a talk. One who was raised to a god has a list of their own. A line like that is left out when something grave has just happened.
+
+A game that sends `scene.pastimes: true` may get six deeds more in the step `act`: `sing`, `dance`, `tale`, `boast` (with nobody, or somebody close by) and `wrestle`, `prank` (always with somebody). They are told back through the same sights as any other deed.
 
 ## The world's own memory
 

@@ -42,7 +42,8 @@ import {
 import { MIND_LIMITS, NEWCOMER, gossipWeight, cutAtWord } from './minds.js';
 import { farLines, FARS } from './voices.js';
 import { handleVoice } from './voice-routes.js';
-import { readOwn, ownLines } from './own.js';
+import { readOwn, ownLines, masterOf } from './own.js';
+import { whimOf, whimLines } from './whims.js';
 import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine, regardUpsert, boundLines } from './errands.js';
 import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
@@ -311,7 +312,13 @@ async function handleMessage(env, body, path) {
   // Whom one can fetch or carry word to: the living, and only those the game says are in the world now.
   const folk = otherPeople(nameRows.results, npcId, goneRows.results, scene.gameDay)
     .filter((p) => !p.gone && (doing.folk === null || doing.folk.includes(p.id)));
-  const planScene = { ...scene, places: doing.places, people: doing.people, acts: doing.acts, eyes: doing.eyes, cries: doing.cries, bound: doing.bound };
+  const planScene = { ...scene, places: doing.places, people: doing.people, acts: doing.acts, pastimes: doing.pastimes, eyes: doing.eyes, cries: doing.cries, bound: doing.bound };
+
+  // What they are up to today (whims.js): not for one whose mind a power holds, nor for an older game.
+  const whim = doing.bound || !doing.plan ? [] : whimLines(whimOf({
+    npcId, day: scene.gameDay, lord: masterOf(own),
+    others: otherPeople(nameRows.results, npcId, goneRows.results, scene.gameDay).filter((p) => !p.gone).map((p) => p.name),
+  }), { talk: true });
 
   const history = turnsToMessages(turnRows.results.reverse());
   // Only the first line of a talk can be an answer to what the character called out.
@@ -326,7 +333,7 @@ async function handleMessage(env, body, path) {
         made: madeOf(JSON.parse(npc.core)),
         names,
         plan: doing.plan ? planLines({ scene: planScene, playerId, who: aboutId, folk }) : null,
-        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound), ...ownLines(own, { nameOf: namer({ playerId, names }), lord, talk: doing.plan, whoId: aboutId === playerId ? NEWCOMER : aboutId }), ...farLines(FARS.includes(body.scene.far) ? body.scene.far : '')],
+        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound), ...whim, ...ownLines(own, { nameOf: namer({ playerId, names }), lord, talk: doing.plan, whoId: aboutId === playerId ? NEWCOMER : aboutId }), ...farLines(FARS.includes(body.scene.far) ? body.scene.far : '')],
         beliefs: [
           ...beliefLines(
             pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),

@@ -32,10 +32,16 @@ export const FOES = 'foes';
 const KEY = /^[A-Za-z0-9_]{1,40}$/;
 // What they are: raised to a god, or a mortal still who was lent a power (a champion).
 export const KINDS = ['god', 'champion'];
-export const NOTHING = { under: '', as: 'god', title: '', powers: [], order: null, foes: null };
+// What they may do of their own will, in a thought, as the game says it can show it just now (scene.own.will). The game keeps
+// the pauses between: a list without "seek_lord" means that they have been with their lord a moment ago, or cannot come to them.
+export const WILLS = ['seek_lord', 'power', 'strike'];
+export const NOTHING = { under: '', as: 'god', title: '', powers: [], order: null, foes: null, will: [], free: null };
 const has = (own) => Boolean(own && (own.under || own.title || own.powers.length));
 
 const lordName = (key) => prayedName(key) || GODS[key] || OTHER_GODS[key];
+
+// The name of the one who raised them, or null.
+export const masterOf = (own) => (own && own.under ? lordName(own.under) : null);
 
 // scene.own, from the game. undefined: nothing of their own. null: the scene is wrong.
 // lore: the world's lore ('' or 'sky'). A god who is not of this world is no lord in it: it is as if no lord was named.
@@ -69,7 +75,15 @@ export function readOwn(scene, lore = '') {
   }
   // (how many foes the game sees near them now, if it says: 0 is an answer too)
   if (raw.foes !== undefined && !(Number.isInteger(raw.foes) && raw.foes >= 0 && raw.foes <= 99)) return null;
-  return { under, as: KINDS.includes(raw.as) ? raw.as : 'god', title, powers, order, foes: raw.foes === undefined ? null : raw.foes };
+  if (raw.will !== undefined && (!Array.isArray(raw.will) || raw.will.length > 10)) return null;
+  const will = WILLS.filter((w) => (raw.will || []).includes(w) && (w === 'power' ? powers.length > 0 : under !== ''));
+  // (which of their powers would do something just now, if the game says: only those are offered to their own will)
+  if (raw.free !== undefined && (!Array.isArray(raw.free) || raw.free.length > OWN.powersMax || !raw.free.every((f) => typeof f === 'string' && KEY.test(f)))) return null;
+  const free = raw.free === undefined ? null : raw.free.filter((f) => powers.some((p) => p.id === f));
+  return {
+    under, as: KINDS.includes(raw.as) ? raw.as : 'god', title, powers, order, foes: raw.foes === undefined ? null : raw.foes,
+    will: free && free.length === 0 ? will.filter((w) => w !== 'power') : will, free,
+  };
 }
 
 const AIM_WORDS = {
@@ -116,7 +130,7 @@ export function ownLines(own, { nameOf, lord = false, talk = false, whoId = '' }
     const words = orderWords(own.order, nameOf);
     if (words) {
       lines.push(`YOUR LORD'S ORDER. ${master} has told you to ${words}, and you are about it now. You keep to it until they release you or give you another: ` +
-        'nothing you now choose to do takes you from it.');
+        `nothing you now choose to do takes you from it${!talk && own.will.length ? ', though you may use a power of yours or bring them word meanwhile' : ''}.`);
     }
   }
   if (own.foes !== null && own.foes !== undefined) {
@@ -145,7 +159,41 @@ export function ownLines(own, { nameOf, lord = false, talk = false, whoId = '' }
     }
     lines.push('If you say that you watch over somebody or something, strike, or use a power, the entry for it is in "then": "stroll" is not it. What none of your powers can do, you say that you cannot.');
   }
+  if (!talk && own.will.length) {
+    const usable = own.powers.filter((p) => !own.free || own.free.includes(p.id));
+    const foePower = usable.some((p) => p.on === 'foe');
+    lines.push('OF YOUR OWN WILL. You are no post that stands until it is spoken to: what you want to do, you do, and nobody has to ask you. Besides the other steps you can now also take these. ' +
+      'A thought alone moves nothing: if you think that you want to do one of them, it is among your steps.');
+    if (own.will.includes('seek_lord')) {
+      lines.push(`- do "seek_lord": go to ${master}, wherever they are (you come to them through the air if it is far), and say to their face what is in "say". For something they will be glad, struck or amused to hear from you: ` +
+        'what you have seen or fear, news of somebody, a question, a plan, a jest, a boast, a complaint, a wish, a dare. Something of your own that begins a talk, in one or two short lively sentences. ' +
+        'Never that all is quiet or that you stand your watch, and never what you have told them before.');
+    }
+    if (own.will.includes('power')) {
+      lines.push(`- do "power": use one of your own powers because you want to: to help, to mend, to show what you can, or for a harmless jest. "power" is its id: just now ${usable.map((p) => p.id).join(', ')}. "with" is whom it is for (a villager's id), or "at" is the place. ` +
+        (foePower ? `One aimed at a foe you loose only at foes who are in sight ("with" is "${FOES}"), and never at one of the valley.` : 'You harm nobody of the valley with it.'));
+    }
+    if (own.will.includes('strike')) lines.push(`- do "strike", with "${FOES}": go at the nearest foe with all you have. Only when foes are in sight. One of the valley you do not strike down unless your lord says so, however much you would like to.`);
+  }
   return lines;
+}
+
+// One of the steps of their own will, in a thought, made safe, or null. partner: the real id in "with". people: whom they can name.
+export function willStep(raw, { own, known, at, partner, say, about }) {
+  if (!own.will.includes(raw.do)) return null;
+  const plain = { at: null, with: null, say, reply: '', about: null };
+  // (there must be something to say: nobody flies across the valley to stand mute)
+  if (raw.do === 'seek_lord') return say === '' ? null : { do: 'seek_lord', ...plain, with: own.under, about };
+  const foes = own.foes === null || own.foes > 0;
+  // (whoever they name, it is the foes they go at: one of the valley is struck only at their lord's word)
+  if (raw.do === 'strike') return foes && raw.with === FOES ? { do: 'strike', ...plain, with: FOES } : null;
+  const power = own.powers.find((p) => p.id === raw.power && (!own.free || own.free.includes(p.id)));
+  if (!power) return null;
+  const step = { do: 'power', ...plain, power: power.id };
+  if (power.on === 'self') return step;
+  if (power.on === 'place') return { ...step, at };
+  if (power.on === 'foe') return foes && raw.with === FOES ? { ...step, with: FOES } : null;
+  return known.includes(partner) || (own.under && partner === own.under) ? { ...step, with: partner } : null;
 }
 
 // One of the three steps, made safe, or null.

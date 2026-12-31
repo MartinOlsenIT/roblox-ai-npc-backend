@@ -168,3 +168,47 @@ test('a thought knows what they are and the order they are under, and the sky go
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.ok(last().includes('It was Thor who raised you') && last().includes('The one speaking to you now is your lord'));
 });
+
+test('of their own will they come to their lord, use a power or go at a foe, when the game says that they can', async () => {
+  const WILL = { ...OWN, foes: 1, will: ['seek_lord', 'power', 'strike', 'sing_opera'] };
+  assert.deepEqual(readOwn({ own: WILL }, 'sky').will, ['seek_lord', 'power', 'strike']);
+  assert.deepEqual(readOwn({ own: { ...WILL, free: [] } }, 'sky').will, ['seek_lord', 'strike']);
+  assert.deepEqual(readOwn({ own: WILL }, '').will, ['power']); // (nobody's lord in this world: nobody to go to)
+  assert.equal(readOwn({ own: { ...WILL, will: 'all' } }, 'sky'), null);
+  assert.equal(readOwn({ own: { ...WILL, free: ['a b'] } }, 'sky'), null);
+
+  const steps = [
+    step({ do: 'seek_lord', with: 'sky', say: 'Lord, the goose spoke again, and it asked for you.' }),
+    step({ do: 'power', power: 'vindr_gust', with: 'foes' }), step({ do: 'strike', with: 'foes' }),
+  ];
+  answer = (name) => (name === 'npc_think' ? { ...THOUGHT, steps, hail: '', gasp: '', if_i_bump: '', if_bumped: '' } : null);
+  const think = (own, extra = {}, world = SKY) => post('/npc/think', { ...world, npcId: id('Bjarni'), scene: { place: 'the_well', places: ['the_well'], people: [], gameDay: 5, hour: 12, near: true, weather: 'clear', sights: [], own, ...extra } });
+  let r = await think(WILL);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.steps.map((s) => [s.do, s.with, s.power || null]), [['seek_lord', 'sky', null], ['power', FOES, 'vindr_gust'], ['strike', FOES, null]]);
+  assert.ok(last().includes('OF YOUR OWN WILL') && last().includes(`go to ${SKY_NAME}, wherever they are`), last().slice(-3000));
+  const tellId = r.body.steps[0].tellId;
+  assert.ok(Number.isInteger(tellId));
+
+  // The words were said to him: they know it in the next thought, and no memory is written for the god himself.
+  assert.equal((await post('/npc/told', { ...SKY, tellId, gameDay: 5 })).body.heard, true);
+  const db = await mf.getD1Database('DB');
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM memories WHERE session_id = ? AND npc_id = 'sky'").bind(SKY.sessionId).first()).n, 0);
+  r = await think({ ...WILL, foes: 0, free: ['vindr_lift'] }, { people: ['sky'] });
+  assert.ok(last().includes('the goose spoke again'), 'they know what they have told him');
+  assert.ok(last().includes('your lord, is close by') && !last().includes('Nobody goes on as if nothing were there'), last().slice(-3000));
+  assert.deepEqual(r.body.steps.map((s) => s.do), ['seek_lord'], 'no foe in sight: nobody to go at');
+
+  // Nobody of the valley is struck of their own will, whoever they name, and a power is one of those that are free.
+  steps.splice(0, 3, step({ do: 'strike', with: id('Ketil') }), step({ do: 'power', power: 'vindr_gust', with: id('Ketil') }), step({ do: 'power', power: 'vindr_lift', with: id('Ketil') }));
+  r = await think(WILL);
+  assert.deepEqual(r.body.steps.map((s) => [s.do, s.with, s.power]), [['power', id('Ketil'), 'vindr_lift']]);
+  r = await think({ ...WILL, free: ['vindr_gust'] });
+  assert.deepEqual(r.body.steps.map((s) => s.do), ['stroll']);
+  // A game that says nothing of a will gets none, and a villager with nothing of their own neither.
+  r = await think(OWN);
+  assert.ok(!last().includes('OF YOUR OWN WILL'));
+  assert.deepEqual(r.body.steps.map((s) => s.do), ['stroll']);
+  r = await think(undefined, {}, PLAIN);
+  assert.deepEqual(r.body.steps.map((s) => s.do), ['stroll']);
+});

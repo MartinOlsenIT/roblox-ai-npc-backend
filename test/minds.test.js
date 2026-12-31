@@ -1,3 +1,4 @@
+import { WILLS } from '../src/own.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -119,7 +120,7 @@ test('the thinking tool is strict all the way down', () => {
     assert.equal(o.additionalProperties, false);
     assert.deepEqual([...o.required].sort(), Object.keys(o.properties).sort());
   }
-  assert.deepEqual(step.properties.do.enum, STEPS);
+  assert.deepEqual(step.properties.do.enum, [...STEPS, ...WILLS]);
   assert.deepEqual(s.properties.mood.enum, MOODS);
   assert.deepEqual(s.properties.pray_to.enum, ['nobody', ...Object.keys(GODS)]);
 });

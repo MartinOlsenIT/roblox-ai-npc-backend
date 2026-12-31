@@ -17,7 +17,8 @@ import { GODS } from './world.js';
 import { SKY_PRAYED, skyFaithLines, prayedName, loreOf } from './lore.js';
 import { deedOf, deedLine, deedShakes, ownWords, POWER_WORDS } from './deeds.js';
 import { VOICE, voiceLine } from './voices.js';
-import { OWN_STEPS, NOTHING, readOwn, ownLines, ownStep } from './own.js';
+import { OWN_STEPS, WILLS, NOTHING, readOwn, ownLines, ownStep, willStep } from './own.js';
+import { whimLines } from './whims.js';
 
 // ---------------------------------------------------------------------------
 // Fixed lists. The AI and the game can only pick from these.
@@ -31,6 +32,10 @@ const OLD_STEP = { kneel: 'watch', flee: 'hide', attack: 'watch' };
 // What may be done to a god who stands there: a gift, to win or keep their favour.
 export const OFFERINGS = ['give', 'feed'];
 export const ACTS = ['insult', 'mock', 'shove', 'threaten', 'spit_on', 'throw_at', 'help', 'give', 'feed', 'comfort', 'embrace', 'kiss'];
+// What they do for the fun of it (the same step, "act"), for a game that can show it (scene.pastimes). Those with a second
+// one in them need somebody close by who is not a god; the others are done for whoever stands there, or for nobody.
+export const PASTIMES = ['sing', 'dance', 'tale', 'boast', 'wrestle', 'prank'];
+const PAIRED = ['wrestle', 'prank'];
 
 export const PRAYER_KINDS = [
   'thanks', 'protection', 'healing', 'weather', 'food', 'love', 'courage', 'revenge', 'grief', 'a_sign',
@@ -260,6 +265,7 @@ export function validateThinkRequest(body) {
   }
   if (scene.eyes !== undefined && typeof scene.eyes !== 'boolean') return fail('bad eyes');
   if (scene.acts !== undefined && typeof scene.acts !== 'boolean') return fail('bad acts');
+  if (scene.pastimes !== undefined && typeof scene.pastimes !== 'boolean') return fail('bad pastimes');
   if (scene.gathering !== undefined && typeof scene.gathering !== 'boolean') return fail('bad gathering');
   if (scene.gatherings !== undefined && typeof scene.gatherings !== 'boolean') return fail('bad gatherings');
   if (scene.feuds !== undefined && typeof scene.feuds !== 'boolean') return fail('bad feuds');
@@ -289,6 +295,7 @@ export function validateThinkRequest(body) {
         eyes: scene.eyes === true,
         // A game whose villagers can do things to each other (step "act").
         acts: scene.acts === true,
+        pastimes: scene.pastimes === true,
         // This villager stands in the gathering the backend has called (a burial, a feast, the thing).
         gathering: scene.gathering === true,
         // The game can bring the villagers together. Without this nothing is called: they would talk of a thing that never meets.
@@ -346,7 +353,7 @@ export function mayPray({ lastPrayerDay, gameDay, sights, shaken = false }) {
 // people: [{ id, name, job, temper }] for villagers close by. names: every villager
 // in this world, also the absent and the dead, because most talk is about them.
 // The player shows up only as "the newcomer", never as an id.
-export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [], made = null, beliefs = [], voices = {}, skyFaith = null }) {
+export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [], made = null, beliefs = [], voices = {}, skyFaith = null, whim = '' }) {
   const nameOf = namer({ playerId, names: { ...names, ...Object.fromEntries(people.map((p) => [p.id, p.name])) } });
   const idFor = (id) => (id === playerId ? NEWCOMER : id);
   const inSight = scene.people.map((id) => {
@@ -365,8 +372,11 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
   const sees = (scene.sees || []).filter((id) => id === playerId || Object.hasOwn(names, id) || isGuest(id));
   // The one from outside who is here now: the newcomer, or a god, or an old man from the road.
   const visitor = guestIn(scene) || playerId;
-  const god = isGod(visitor) ? nameOf(visitor) : null;
-  const them = visitor === playerId ? 'the newcomer' : (god || nameOf(visitor));
+  // (a god who raised this one is their lord and no wonder to them: own.js says how they stand to each other)
+  const own = scene.own || NOTHING;
+  const lordHere = own.under !== '' && visitor === own.under;
+  const god = isGod(visitor) && !lordHere ? nameOf(visitor) : null;
+  const them = visitor === playerId ? 'the newcomer' : nameOf(visitor);
   const seenLine = (s) => (isDeed(s) ? deedLine(s, nameOf) : s.what === 'sky_turned' ? skyLine(s, nameOf) : s.what === 'land_turned' ? LAND[s.how][s.gone ? 1 : 0] : s.what === 'hallowed_ground' ? hallowedLine(s) : s.what === 'noticed' ? noticedLine(s, nameOf) : s.what === 'heard_voice' ? voiceLine(s, nameOf, voices) : s.what === 'found_body' && s.looks ? `${SIGHTS.found_body.replace('{who}', () => (s.who ? nameOf(s.who) : 'someone'))} ${BODY_LOOKS[s.looks]}` : SIGHTS[s.what].replace('{who}', () => (s.who ? nameOf(s.who) : 'someone')));
   const lines = [
     `It is day ${scene.gameDay}, ${timeOfDay(scene.hour)}. The weather: ${scene.weather}.`,
@@ -394,7 +404,9 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
   const trust = Object.keys(GODS).filter((g) => faith[g] !== undefined).map((g) => `${GODS[g]}: ${faithWord(faith[g])}`);
   if (trust.length) lines.push(`Your trust in the gods. ${trust.join('. ')}.`);
   lines.push(...skyFaithLines(skyFaith));
-  lines.push(...ownLines(scene.own || NOTHING, { nameOf }));
+  lines.push(...ownLines(own, { nameOf }));
+  // (a killing, a fire, a body: nobody thinks of riddles then)
+  lines.push(...whimLines(whim, { grave: scene.gathering === true || scene.sights.some((s) => (isDeed(s) ? deedShakes(s) : SHAKING.has(s.what))) }));
   for (const p of prayers.filter((x) => asksForSomething(x.kind))) {
     lines.push(`On day ${p.gameDay} you prayed to ${godName(p.god)} for ${KIND_WORDS[p.kind]}, and you have had no answer yet.`);
   }
@@ -429,6 +441,17 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
       'talk alone is the weaker one. Without such a reason nobody does anything of the kind, and a kind deed is far more common than a shameful one. ' +
       'Everybody who sees it will remember it, and the one it is done to most of all.',
     ] : []),
+    // What they do for the fun of it. Without this they only work, walk and worry.
+    ...(scene.pastimes ? [
+      'Life here is not all toil and dread, and people make their own fun. In a free moment you can also (act, with a deed) sing, dance, tell a tale (tale) or boast, for whoever stands near ' +
+      '("with" is "nobody"), or wrestle for sport with somebody close by, or play a harmless trick on them (prank). "say" carries the words: a line of the song, how the tale begins, the boast itself, the dare. ' +
+      'Make it your own, odd and particular, and never the same twice. Not when somebody grieves or danger is near.',
+    ] : []),
+    // Their lord, close by.
+    ...(lordHere ? [
+      `${nameOf(own.under)}, your lord, is close by. You neither gape nor fall on your knees: you know each other.` +
+      (own.will.includes('seek_lord') ? ' If there is something you want to say to them, the step is "seek_lord".' : ' You have had their ear a moment ago: you leave them be for now.'),
+    ] : []),
     // A god among them, in plain sight.
     ...(god ? [
       `${god} is here among you, in plain sight. Nobody goes on as if nothing were there when a god walks in the village. What you do is for ` +
@@ -438,11 +461,11 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
       'not what a crowd would. Your thought is about this now, unless something worse is at hand. ' +
       'Your hail is what you would call out if the god came close by you.',
     ] : []),
-    ...(scene.people.includes(visitor) && !god ? [
+    ...(scene.people.includes(visitor) && !god && !lordHere ? [
       `${visitor === playerId ? 'The newcomer' : 'The old man'} is close by. A word in passing (hail) is enough most times. Walk over and talk to them (talk_to) ` +
       'only when you have something real to say to them, and not again when you just have.',
     ] : []),
-    ...(sees.includes(visitor) ? [
+    ...(sees.includes(visitor) && !lordHere ? [
       // So that what they think fits what they are let to do.
       ...(spokeLately ? [`You spoke with ${them} a short while ago. You have said your piece: you do not plan to go over again now.`] : []),
       ...(god ? ['You do not go over to the god now: others are before you. You can still watch, kneel, call out, or get away.'] : ['A word in passing (hail) is all you have for the newcomer now.']),
@@ -477,19 +500,21 @@ export function npcThinkTool() {
             properties: {
               do: {
                 type: 'string',
-                enum: STEPS,
+                enum: [...STEPS, ...WILLS],
                 description: 'watch: stand and look. talk_to: go over and speak. kneel: go down on your knees where you stand. ' +
                   'flee: run from what frightens you. attack: go at somebody with fists or whatever is at hand, only when rage or duty is stronger than your fear; most people never do (it kills nobody, unless you are told that your hatred of that one is the killing kind). ' +
-                  'act: do the deed you name in "deed" to the one you name in "with", only when you are told you can.',
+                  'act: do the deed you name in "deed" to the one you name in "with", only when you are told you can. ' +
+                  'seek_lord, power, strike: only for one who is told that they can, as it is said there.',
               },
               at: text('One of the places you can go to, or "here".'),
-              with: text('For talk_to: the id of one person close enough to talk to. For attack: the id of the one you go at. For act: the id of the one close by you do it to. Otherwise "nobody".'),
+              with: text('For talk_to: the id of one person close enough to talk to. For attack: the id of the one you go at. For act: the id of the one close by you do it to. For power and strike: as you are told. Otherwise "nobody".'),
               say: text('Words you speak aloud, one short sentence under 140 characters, or "" for silence.'),
               reply: text('For talk_to with a villager: what they answer, in their own manner, under 140 characters. Otherwise "".'),
               about: text('For talk_to: the id of the person your words are about, or "nobody".'),
-              deed: { type: 'string', enum: ['none', ...ACTS], description: 'For act: what you do to them. Otherwise "none".' },
+              deed: { type: 'string', enum: ['none', ...ACTS, ...PASTIMES], description: 'For act: what you do. Otherwise "none".' },
+              power: text('For power: the id of one of your own powers. Otherwise "none".'),
             },
-            required: ['do', 'at', 'with', 'say', 'reply', 'about', 'deed'],
+            required: ['do', 'at', 'with', 'say', 'reply', 'about', 'deed', 'power'],
             additionalProperties: false,
           },
         },
@@ -619,6 +644,15 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
       else if (raw.do === 'kill' && scene.bound && known.includes(partner) && partner !== talk.who) steps.push({ do: 'kill', ...plain, with: partner });
       continue;
     }
+    // What one with a lord or a power does unasked, in a thought.
+    if (!talk && WILLS.includes(raw.do)) {
+      if (steps.some((s) => s.do === raw.do)) continue;
+      const about = real(raw.about);
+      const step = willStep(raw, { own, known, at, partner, say, about: about !== own.under && (about === playerId || known.includes(about)) ? about : null });
+      if (step) steps.push(step);
+      else if (own.will.length) console.log(`own will dropped: ${[raw.do, raw.with, raw.power].map((v) => (typeof v === 'string' && /^[A-Za-z0-9_' -]{1,40}$/.test(v) ? v : '?')).join(' / ')}`);
+      continue;
+    }
     if (!STEPS.includes(raw.do)) continue;
     // In a talk one already stands and speaks with them: standing on, or speaking to them again, is no step.
     if (talk && (raw.do === 'watch' || (raw.do === 'stroll' && !at) || (raw.do === 'talk_to' && partner === talk.who))) continue;
@@ -639,6 +673,12 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
       // (a god may be brought a gift, and nothing else is done to one)
       const offering = isGod(partner) && OFFERINGS.includes(raw.deed);
       const close = scene.acts && scene.people.includes(partner) && (listeners.includes(partner) || partner === playerId || offering);
+      if (scene.pastimes && PASTIMES.includes(raw.deed)) {
+        // (for the fun of it: with somebody for the two that need one, else for whoever stands there)
+        const mate = scene.people.includes(partner) && (listeners.includes(partner) || partner === playerId) ? partner : null;
+        if (mate || !PAIRED.includes(raw.deed)) steps.push({ do: 'act', at: null, with: mate, say, reply: '', about: null, deed: raw.deed });
+        continue;
+      }
       if (close && ACTS.includes(raw.deed)) {
         steps.push({ do: 'act', at: null, with: partner, say, reply: '', about: null, deed: raw.deed });
         continue;
@@ -680,7 +720,7 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
 // the villagers close by, "known" every villager one can speak about.
 export function sanitizeThought(input, { scene, playerId, listeners, known = listeners, canPray, names = [], skyFaith = null }) {
   if (!isPlainObject(input)) return null;
-  const steps = cleanSteps(input.steps, { scene, playerId, listeners, known });
+  const steps = cleanSteps(input.steps, { scene, playerId, listeners, known, own: scene.own || NOTHING });
   if (steps.length === 0) steps.push({ do: 'stroll', at: null, with: null, say: '', reply: '', about: null });
 
   let prayer = null;

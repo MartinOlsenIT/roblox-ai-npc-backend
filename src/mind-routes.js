@@ -9,7 +9,7 @@
 //
 // The game decides who may act as a god. These routes trust the game secret.
 
-import { pickMemories, namer, madeOf, isGod } from './lib.js';
+import { pickMemories, namer, madeOf, isGod, isGuest } from './lib.js';
 import {
   json, badRequest, logSecurity, loadNpc, toMemory, limitsFrom,
   takeAllowance, askCharacter, spendThisMonth, keptStatement, WHILE_HERE,
@@ -24,6 +24,8 @@ import { deedMemory } from './deeds.js';
 import { skyMemory, isPrayedTo } from './minds.js';
 import { loreOf } from './lore.js';
 import { voicesIn } from './voices.js';
+import { masterOf } from './own.js';
+import { whimOf } from './whims.js';
 import { ERRAND, errandLines, errandMemory, readKept, validateErrandReport, errandRegard, movedRegard, regardUpsert } from './errands.js';
 import { standingOf, reputeLines, villageView, viewKey } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
@@ -248,6 +250,10 @@ export async function handleThink(env, body, path, ctx) {
         canPray,
         skyFaith,
         spokeLately,
+        whim: whimOf({
+          npcId, day: scene.gameDay, lord: masterOf(scene.own),
+          others: otherPeople(npcRows, npcId, goneRows, scene.gameDay).filter((p) => !p.gone).map((p) => p.name),
+        }),
         // (what a god said inside their head or in a dream, for the sight "heard_voice": read from the memories in hand)
         voices: scene.sights.some((x) => x.what === 'heard_voice') ? voicesIn(memoryRows) : {},
         world: [
@@ -293,7 +299,8 @@ export async function handleThink(env, body, path, ctx) {
   const placesChanged = placeList !== JSON.stringify(readPlaces(placeRows));
 
 
-  const spoken = thought.steps.filter((s) => s.do === 'talk_to');
+  // (what one of a god's court comes to them to say is a thing told, too: they do not come with it twice)
+  const spoken = thought.steps.filter((s) => s.do === 'talk_to' || s.do === 'seek_lord');
   for (const step of spoken) {
     writes.push(env.DB.prepare(
       `INSERT INTO tellings (session_id, speaker, listener, about, note, say, reply, importance, created_at)
@@ -531,8 +538,8 @@ export async function handleTold(env, body, path) {
   if (!telling) return json({ heard: false });
 
   const { speaker, listener } = telling;
-  if (listener === playerId) {
-    // Said to the player, who remembers without help. The villager remembers having said it.
+  if (listener === playerId || isGuest(listener)) {
+    // Said to the player (or the god whose shape they wear), who remembers without help. The villager remembers having said it.
     const mark = await env.DB.prepare('UPDATE tellings SET told_on = ? WHERE id = ? AND told_on IS NULL').bind(gameDay, tellId).run();
     return json({ heard: mark.meta.changes > 0 });
   }

@@ -12,7 +12,7 @@
 // A game that can do this says so (scene.plan). An older game gets the old answer and the old tool.
 
 import { validateId, isInt, isPlainObject, speechOnly, noTags, isGuest, presenceOf, SAFETY_MESSAGE } from './lib.js';
-import { STEPS, TALK_STEPS, ACTS, NEWCOMER, MIND_LIMITS, cleanSteps } from './minds.js';
+import { STEPS, TALK_STEPS, ACTS, PASTIMES, NEWCOMER, MIND_LIMITS, cleanSteps } from './minds.js';
 import { OWN_STEPS, NOTHING, ownStepWords } from './own.js';
 
 export const ERRAND = {
@@ -29,7 +29,7 @@ export const REPLY_ACTIONS = ['none', 'refuse', 'safety_break'];
 
 // The scene of a talk, from a game that can carry out a plan. null: the scene is wrong. undefined fields stay out.
 export function readPlanScene(scene) {
-  if (scene.plan === undefined) return { plan: false, places: [], people: [], folk: null, acts: false, eyes: false, cries: false, bound: '' };
+  if (scene.plan === undefined) return { plan: false, places: [], people: [], folk: null, acts: false, pastimes: false, eyes: false, cries: false, bound: '' };
   if (typeof scene.plan !== 'boolean') return null;
   const list = (value, max) => (Array.isArray(value) && value.length <= max && value.every(validateId) ? [...new Set(value)] : null);
   const places = scene.places === undefined ? [] : list(scene.places, MIND_LIMITS.listMax);
@@ -37,11 +37,12 @@ export function readPlanScene(scene) {
   const folk = scene.folk === undefined ? null : list(scene.folk, ERRAND.folkMax);
   if (!places || !people || (scene.folk !== undefined && !folk)) return null;
   if (scene.acts !== undefined && typeof scene.acts !== 'boolean') return null;
+  if (scene.pastimes !== undefined && typeof scene.pastimes !== 'boolean') return null;
   if (scene.cries !== undefined && typeof scene.cries !== 'boolean') return null;
   // (bound: a power holds this one's mind. The game sets it after its own check of that power; it is never read out of what was typed.
   // A key from a newer game is not a binding.)
   if (scene.bound !== undefined && typeof scene.bound !== 'string') return null;
-  return { plan: scene.plan, places, people, folk, acts: scene.acts === true, eyes: true, cries: scene.cries === true, bound: BOUNDS.includes(scene.bound) ? scene.bound : '' };
+  return { plan: scene.plan, places, people, folk, acts: scene.acts === true, pastimes: scene.pastimes === true, eyes: true, cries: scene.cries === true, bound: BOUNDS.includes(scene.bound) ? scene.bound : '' };
 }
 
 // A power that holds a mind: the gaze of the blood, or a god's will. Then they do what they are told, and cannot refuse.
@@ -127,7 +128,7 @@ export function npcReplyTool() {
               say: text('For talk_to, fetch, attack, act and cry_out: words you speak aloud as you do it, one short sentence under 140 characters. Otherwise "".'),
               reply: text('For talk_to: what the villager answers, in their own manner, under 140 characters. Otherwise "".'),
               about: text('For talk_to: the id of the person your words are about, or "nobody".'),
-              deed: { type: 'string', enum: ['none', ...ACTS], description: 'For act: what you do to them. Otherwise "none".' },
+              deed: { type: 'string', enum: ['none', ...ACTS, ...PASTIMES], description: 'For act: what you do. Otherwise "none".' },
               power: text('For power: the id of one of your own powers, as you are told them. Otherwise "none".'),
             },
             required: ['do', 'at', 'with', 'say', 'reply', 'about', 'deed', 'power'],
@@ -167,6 +168,8 @@ export function planLines({ scene, playerId, who, folk = [] }) {
       'What would shame you, endanger you, cost you dear or harm another you weigh against who is asking and what you hold them to be. Nobody talks you into what you would never do.',
     '- If you refuse, the action is "refuse" and "then" is empty, unless you walk away from them (go_home, work, flee) or answer with your hands.',
     '- Most answers in a talk need no step at all: then "then" is empty and you stand and talk on.',
+    ...(scene.pastimes && !scene.bound ? ['- You can also sing, dance, tell a tale, boast, wrestle with them for sport or play a harmless trick on them: the step is "act", with "deed" sing, dance, tale, boast, wrestle or prank, ' +
+      'and "say" is what you sing or call out as you do it. When they ask you for a song, a dance or a bout, or the mood takes you, do it instead of talking of it.'] : []),
     ...(scene.bound ? ['- Held as your mind is: if they tell you to kill somebody, the step is "kill" with that villager in "with" (one of the villagers listed here). ' +
       'If they tell you to hurt somebody without killing, it is "attack". Whatever else they tell you, you choose the step that does it.'] : []),
     ...(scene.cries && !scene.bound ? ['- You can cry out for help (the step "cry_out"): everybody within hearing hears it and those who dare come running. ' +
@@ -188,9 +191,12 @@ export function sanitizeTalk(input, { scene, playerId, who, listeners, known, ow
   return { say: speechOnly(input.say), action, target: null, then, regard: REGARDS.includes(input.regard) ? input.regard : 'same' };
 }
 
+// What one does for the fun of it, for whoever stands there.
+const FUN_WORDS = { sing: 'sing', dance: 'dance', tale: 'tell a tale', boast: 'boast' };
 const DEED_WORDS = {
   insult: 'insult', mock: 'mock', shove: 'shove', threaten: 'threaten', spit_on: 'spit on', throw_at: 'throw something at', help: 'help',
   give: 'give something to', feed: 'give food to', comfort: 'comfort', embrace: 'embrace', kiss: 'kiss',
+  wrestle: 'wrestle with', prank: 'play a trick on',
 };
 
 // One step in plain words, as in "I would ...". Only keys and names: nothing that was said.
@@ -215,7 +221,7 @@ export function stepWords(step, nameOf, asker = null) {
     case 'kneel': return 'kneel';
     case 'flee': return 'run';
     case 'attack': return `go at ${them} with my fists`;
-    case 'act': return `${DEED_WORDS[step.deed] || 'do something to'} ${them}`;
+    case 'act': return FUN_WORDS[step.deed] || `${DEED_WORDS[step.deed] || 'do something to'} ${them}`;
     default: return null;
   }
 }

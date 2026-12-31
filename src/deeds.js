@@ -50,6 +50,12 @@ export const DEEDS = {
   kiss: { did: 'kissed {whom}', kind: 'odd', weight: 4 },
   kneel_to: { did: 'knelt before {whom}', kind: 'odd', weight: 5 },
   dance: { did: 'danced in the open for all to see', kind: 'odd', weight: 2 },
+  // what people do for the fun of it (PASTIMES in minds.js)
+  sing: { did: 'sang aloud for all to hear', kind: 'odd', weight: 2 },
+  tale: { did: 'told a tale to whoever would listen', kind: 'odd', weight: 2 },
+  boast: { did: 'boasted out loud in front of everybody', kind: 'odd', weight: 2 },
+  wrestle: { did: 'wrestled with {whom} for sport', kind: 'odd', weight: 3 },
+  prank: { did: 'played a harmless trick on {whom}', kind: 'odd', weight: 3 },
   // what no human can do
   power: { did: 'did something no human can do', kind: 'wonder', weight: 7 },
   lightning: { did: 'called lightning down from the sky', kind: 'wonder', weight: 8 },
