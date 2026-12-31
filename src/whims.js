@@ -35,7 +35,7 @@ export const WHIMS = [
   'You would like to be thanked for once. You sigh rather loudly while you work.',
   'You are planning a surprise for {one}, and you are bad at keeping it to yourself.',
   'You have lost a thing you were lent, and you ask about it as if it was somebody else who had lost it.',
-  'You have a mind to hold a contest: who can shout the loudest, stand longest on one leg, or keep from laughing. You need others for it.',
+  'You have a mind to hold a contest in standing on one leg, with a loaf of bread to win. You need others for it.',
   'You are convinced that your goat understands every word. You quote it.',
   'You are being very polite today, more than suits you, because you want a favour and have not dared to ask for it yet.',
   'You want to teach somebody a dance your grandmother knew. You remember about half of it.',
@@ -49,7 +49,7 @@ export const HIGH_WHIMS = [
   'You are weary of standing about like a post when you have a power like yours. You want to use it on something today, and to be seen.',
   'You want to know whether anybody down in the valley has begun to pray to YOU. You would not mind a small altar.',
   'You have a plan to make the valley better, a bold one, and you mean to lay it before {lord}.',
-  'You think {lord} has been too mild lately, or too hard. You have made up your mind to say it to their face, with respect.',
+  'You think {lord} is far too patient with people. You have made up your mind to say it to their face, with respect.',
   'You miss a small thing from your mortal days: bread straight from the stone, cold feet, being shouted at by your mother. You could tell {lord}. They might laugh.',
   'You are trying out a voice that suits a god. It keeps slipping.',
   'You want to do {one} a kindness with your power, and to be gone before they can thank you.',
@@ -75,6 +75,30 @@ function draw(text) {
 // So many days of ten have a whim: a village where everybody is up to something all the time is only noise.
 export const WHIM_DAYS = { villager: 7, high: 9 };
 
+// Now and then the mood is on them for one of the pastimes (minds.js, PASTIMES). Left to itself a small model hardly ever picks one:
+// it talks and walks. So one waking hour of five has a pastime in it, drawn as a whim is. An hour of the game is about a minute.
+export const MOOD_HOURS = 5;
+const MOODS = {
+  sing: ['to sing', 'a line or two of the song itself, made up by you'],
+  dance: ['to dance a few steps, music or no music', 'what you call out as you begin'],
+  tale: ['to tell a tale', 'how the tale begins, in a way that makes them want the rest'],
+  boast: ['to boast, and not in a small way', 'the boast itself'],
+  wrestle: ['to wrestle somebody, for sport', 'the dare'],
+  prank: ['to play a harmless trick on somebody', 'what you say as it goes off'],
+};
+const PAIRED_MOODS = ['wrestle', 'prank'];
+// somebody: is there a villager close by for the two that need one? Returns the deed, or ''.
+export function moodOf({ npcId, day, hour, somebody = false }) {
+  if (hour < 7 || hour > 22 || draw(`${npcId}|${day}|${hour}|mood`) % MOOD_HOURS !== 0) return '';
+  const list = Object.keys(MOODS).filter((k) => somebody || !PAIRED_MOODS.includes(k));
+  return list[draw(`${npcId}|${day}|${hour}|deed`) % list.length];
+}
+export function moodLines(mood, { grave = false } = {}) {
+  if (!mood || grave || !Object.hasOwn(MOODS, mood)) return [];
+  const [want, say] = MOODS[mood];
+  return [`THE MOOD IS ON YOU just now ${want}. Unless something that matters is at hand, that is your first step: do "act", deed "${mood}", with ${PAIRED_MOODS.includes(mood) ? 'the id of one who is close by' : '"nobody" or whoever is close by'}, and "say" is ${say}.`];
+}
+
 // npcId, day: who and when. others: names of villagers who live here. lord: the name of the one who raised them, or null.
 // they: how the one from outside is called. Returns the whim, or '' on a day without one.
 export function whimOf({ npcId, day, others = [], lord = null, they = 'the newcomer' }) {
@@ -90,5 +114,5 @@ export function whimLines(whim, { talk = false, grave = false } = {}) {
   if (!whim || grave) return [];
   return [`WHAT YOU ARE UP TO TODAY. ${whim} ` + (talk
     ? 'Let it colour how you talk, and bring it up yourself when there is an opening; when they come with something that matters, that comes first.'
-    : 'Do something about it now if you can, in your own manner, unless something that matters is at hand. Do not only think of it.')];
+    : 'Do something about it now if you can, in your own manner, unless something that matters is at hand. Do not only think of it. The words above are not yours: you say it in your own way, and never twice the same.')];
 }

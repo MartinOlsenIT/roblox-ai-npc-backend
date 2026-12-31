@@ -177,7 +177,7 @@ export function ownLines(own, { nameOf, lord = false, talk = false, whoId = '' }
     if (own.will.includes('seek_lord')) {
       lines.push(`- do "seek_lord": go to ${master}, wherever they are (you come to them through the air if it is far), and say to their face what is in "say". For something they will be glad, struck or amused to hear from you: ` +
         'what you have seen or fear, news of somebody, a question, a plan, a jest, a boast, a complaint, a wish, a dare. Something of your own that begins a talk, in one or two short lively sentences. ' +
-        'Never that all is quiet or that you stand your watch, and never what you have told them before.');
+        'Never that all is quiet or that you stand your watch, and never what you have told them before. Do not open with their name and title each time.');
     }
     if (own.will.includes('power')) {
       lines.push(`- do "power": use one of your own powers because you want to: to help, to mend, to show what you can, or for a harmless jest. "power" is its id: just now ${usable.map((p) => p.id).join(', ')}. "with" is whom it is for (a villager's id), or "at" is the place. ` +

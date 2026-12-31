@@ -1,7 +1,7 @@
 // What somebody is up to today (src/whims.js), and what they do for the fun of it (PASTIMES in src/minds.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WHIMS, HIGH_WHIMS, whimOf, whimLines } from '../src/whims.js';
+import { WHIMS, HIGH_WHIMS, whimOf, whimLines, moodOf, moodLines, MOOD_HOURS } from '../src/whims.js';
 import { PASTIMES, validateThinkRequest, buildThinkContent, sanitizeThought, npcThinkTool } from '../src/minds.js';
 import { DEEDS } from '../src/deeds.js';
 import { sanitizeTalk, planLines, stepWords, readPlanScene, npcReplyTool } from '../src/errands.js';
@@ -53,6 +53,17 @@ test('villagers sing, dance and wrestle when the game can show it', () => {
   const grave = thinkScene({ pastimes: true, sights: [{ what: 'saw_killing', who: '7' }] });
   assert.equal(grave.ok, true);
   assert.ok(!content(grave.value.scene).includes('WHAT YOU ARE UP TO'));
+  // Now and then the mood is on them for one, never at night, and not when something was just done in front of them.
+  const inMood = (scene) => buildThinkContent({ scene, playerId: '7', people: [], memories: [], mind: null, faith: {}, prayers: [], canPray: true, mood: 'sing' });
+  assert.ok(inMood(value.scene).includes('THE MOOD IS ON YOU just now to sing') && !inMood(thinkScene({}).value.scene).includes('THE MOOD IS ON YOU'));
+  assert.ok(!inMood(grave.value.scene).includes('THE MOOD IS ON YOU'));
+  const moods = [];
+  for (let day = 0; day < 100; day++) for (let hour = 0; hour < 24; hour++) moods.push([hour, moodOf({ npcId: id('Bjarni'), day, hour, somebody: day % 2 === 0 })]);
+  const had = moods.filter((m) => m[1]);
+  assert.ok(had.every(([h]) => h >= 7 && h <= 22) && Math.abs(had.length - 1600 / MOOD_HOURS) < 80, String(had.length));
+  assert.deepEqual([...new Set(had.map((m) => m[1]))].sort(), [...PASTIMES].sort());
+  for (const p of PASTIMES) assert.equal(moodLines(p).length, 1, p);
+  assert.equal(['wrestle', 'prank'].includes(moodOf({ npcId: id('Bjarni'), day: 1, hour: 12 })), false);
   for (const p of PASTIMES) {
     assert.ok(DEEDS[p] && DEEDS[p].weight <= 3, p);
     for (const tool of [npcThinkTool().input_schema.properties.steps, npcReplyTool().input_schema.properties.then]) assert.ok(tool.items.properties.deed.enum.includes(p));

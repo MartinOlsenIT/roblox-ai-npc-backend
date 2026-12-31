@@ -258,7 +258,7 @@ With `will`, a thought can carry four steps more: `contest` (a trial of powers i
 
 Most days a villager is up to something (`src/whims.js`): a bad verse they are proud of, a wrestling bout to settle, a goose in a dream. It is drawn from a list by who they are and which day it is, so it costs no call and no row, and it is the same in a thought and in a talk. One who was raised to a god has a list of their own. A line like that is left out when something grave has just happened.
 
-A game that sends `scene.pastimes: true` may get six deeds more in the step `act`: `sing`, `dance`, `tale`, `boast` (with nobody, or somebody close by) and `wrestle`, `prank` (always with somebody). They are told back through the same sights as any other deed.
+A game that sends `scene.pastimes: true` may get six deeds more in the step `act`: `sing`, `dance`, `tale`, `boast` (with nobody, or somebody close by) and `wrestle`, `prank` (always with somebody). They are told back through the same sights as any other deed. Left to itself the model hardly ever picks one, so in one waking hour of five (`moodOf`, drawn as a whim is) the thought says that the mood is on them for one of these.
 
 ## The world's own memory
 

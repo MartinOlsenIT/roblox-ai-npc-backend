@@ -169,7 +169,8 @@ export function planLines({ scene, playerId, who, folk = [] }) {
     '- If you refuse, the action is "refuse" and "then" is empty, unless you walk away from them (go_home, work, flee) or answer with your hands.',
     '- Most answers in a talk need no step at all: then "then" is empty and you stand and talk on.',
     ...(scene.pastimes && !scene.bound ? ['- You can also sing, dance, tell a tale, boast, wrestle with them for sport or play a harmless trick on them: the step is "act", with "deed" sing, dance, tale, boast, wrestle or prank, ' +
-      'and "say" is what you sing or call out as you do it. When they ask you for a song, a dance or a bout, or the mood takes you, do it instead of talking of it.'] : []),
+      'and "say" in the step is what you sing or call out as you do it (for a song: two lines of the song itself, made up by you). When they ask you for a song, a dance, a tale or a bout and you do not refuse, ' +
+      'the step is in "then" in that same answer: to say "here is a little one" without the step is to stand there mute.'] : []),
     ...(scene.bound ? ['- Held as your mind is: if they tell you to kill somebody, the step is "kill" with that villager in "with" (one of the villagers listed here). ' +
       'If they tell you to hurt somebody without killing, it is "attack". Whatever else they tell you, you choose the step that does it.'] : []),
     ...(scene.cries && !scene.bound ? ['- You can cry out for help (the step "cry_out"): everybody within hearing hears it and those who dare come running. ' +

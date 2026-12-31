@@ -18,7 +18,7 @@ import { SKY_PRAYED, skyFaithLines, prayedName, loreOf } from './lore.js';
 import { deedOf, deedLine, deedShakes, ownWords, POWER_WORDS } from './deeds.js';
 import { VOICE, voiceLine } from './voices.js';
 import { OWN_STEPS, WILLS, NOTHING, readOwn, ownLines, ownStep, willStep } from './own.js';
-import { whimLines } from './whims.js';
+import { whimLines, moodLines } from './whims.js';
 
 // ---------------------------------------------------------------------------
 // Fixed lists. The AI and the game can only pick from these.
@@ -353,7 +353,7 @@ export function mayPray({ lastPrayerDay, gameDay, sights, shaken = false }) {
 // people: [{ id, name, job, temper }] for villagers close by. names: every villager
 // in this world, also the absent and the dead, because most talk is about them.
 // The player shows up only as "the newcomer", never as an id.
-export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [], made = null, beliefs = [], voices = {}, skyFaith = null, whim = '' }) {
+export function buildThinkContent({ scene, playerId, people, names = {}, memories, told = [], mind, faith, prayers, canPray, spokeLately = false, world = [], made = null, beliefs = [], voices = {}, skyFaith = null, mood = '', whim = '' }) {
   const nameOf = namer({ playerId, names: { ...names, ...Object.fromEntries(people.map((p) => [p.id, p.name])) } });
   const idFor = (id) => (id === playerId ? NEWCOMER : id);
   const inSight = scene.people.map((id) => {
@@ -406,7 +406,10 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
   lines.push(...skyFaithLines(skyFaith));
   lines.push(...ownLines(own, { nameOf }));
   // (a killing, a fire, a body: nobody thinks of riddles then)
-  lines.push(...whimLines(whim, { grave: scene.gathering === true || scene.sights.some((s) => (isDeed(s) ? deedShakes(s) : SHAKING.has(s.what))) }));
+  const grave = scene.gathering === true || scene.sights.some((s) => (isDeed(s) ? deedShakes(s) : SHAKING.has(s.what)));
+  lines.push(...whimLines(whim, { grave }));
+  // (one with a lord has greater things to do for fun, and something seen just now comes first)
+  if (scene.pastimes && !own.under && !scene.sights.some(isDeed)) lines.push(...moodLines(mood, { grave }));
   for (const p of prayers.filter((x) => asksForSomething(x.kind))) {
     lines.push(`On day ${p.gameDay} you prayed to ${godName(p.god)} for ${KIND_WORDS[p.kind]}, and you have had no answer yet.`);
   }

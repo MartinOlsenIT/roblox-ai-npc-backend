@@ -25,7 +25,7 @@ import { skyMemory, isPrayedTo } from './minds.js';
 import { loreOf } from './lore.js';
 import { voicesIn } from './voices.js';
 import { masterOf } from './own.js';
-import { whimOf } from './whims.js';
+import { whimOf, moodOf } from './whims.js';
 import { ERRAND, errandLines, errandMemory, readKept, validateErrandReport, errandRegard, movedRegard, regardUpsert } from './errands.js';
 import { standingOf, reputeLines, villageView, viewKey } from './repute.js';
 import { NIGHT_LIMITS, nightDue, aboutWhom, buildNightContent, sanitizeNight, pickBeliefs, toBelief } from './nights.js';
@@ -254,6 +254,7 @@ export async function handleThink(env, body, path, ctx) {
           npcId, day: scene.gameDay, lord: masterOf(scene.own),
           others: otherPeople(npcRows, npcId, goneRows, scene.gameDay).filter((p) => !p.gone).map((p) => p.name),
         }),
+        mood: moodOf({ npcId, day: scene.gameDay, hour: scene.hour, somebody: people.length > 0 }),
         // (what a god said inside their head or in a dream, for the sight "heard_voice": read from the memories in hand)
         voices: scene.sights.some((x) => x.what === 'heard_voice') ? voicesIn(memoryRows) : {},
         world: [
