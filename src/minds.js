@@ -504,10 +504,10 @@ export function npcThinkTool() {
                 description: 'watch: stand and look. talk_to: go over and speak. kneel: go down on your knees where you stand. ' +
                   'flee: run from what frightens you. attack: go at somebody with fists or whatever is at hand, only when rage or duty is stronger than your fear; most people never do (it kills nobody, unless you are told that your hatred of that one is the killing kind). ' +
                   'act: do the deed you name in "deed" to the one you name in "with", only when you are told you can. ' +
-                  'seek_lord, power, strike: only for one who is told that they can, as it is said there.',
+                  'seek_lord, power, strike, contest: only for one who is told that they can, as it is said there.',
               },
               at: text('One of the places you can go to, or "here".'),
-              with: text('For talk_to: the id of one person close enough to talk to. For attack: the id of the one you go at. For act: the id of the one close by you do it to. For power and strike: as you are told. Otherwise "nobody".'),
+              with: text('For talk_to: the id of one person close enough to talk to. For attack: the id of the one you go at. For act: the id of the one close by you do it to. For power, strike and contest: as you are told. Otherwise "nobody".'),
               say: text('Words you speak aloud, one short sentence under 140 characters, or "" for silence.'),
               reply: text('For talk_to with a villager: what they answer, in their own manner, under 140 characters. Otherwise "".'),
               about: text('For talk_to: the id of the person your words are about, or "nobody".'),

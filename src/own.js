@@ -18,6 +18,7 @@ export const OWN = {
   titleMax: 80,
   nameMax: 40,
   doesMax: 120,
+  rivalsMax: 8,
 };
 
 // What a power is aimed at.
@@ -34,8 +35,9 @@ const KEY = /^[A-Za-z0-9_]{1,40}$/;
 export const KINDS = ['god', 'champion'];
 // What they may do of their own will, in a thought, as the game says it can show it just now (scene.own.will). The game keeps
 // the pauses between: a list without "seek_lord" means that they have been with their lord a moment ago, or cannot come to them.
-export const WILLS = ['seek_lord', 'power', 'strike'];
-export const NOTHING = { under: '', as: 'god', title: '', powers: [], order: null, foes: null, will: [], free: null };
+// contest: a trial of powers in sport with another god under the same lord, before his eyes (scene.own.rivals: who is free for it).
+export const WILLS = ['seek_lord', 'power', 'strike', 'contest'];
+export const NOTHING = { under: '', as: 'god', title: '', powers: [], order: null, foes: null, will: [], free: null, rivals: [] };
 const has = (own) => Boolean(own && (own.under || own.title || own.powers.length));
 
 const lordName = (key) => prayedName(key) || GODS[key] || OTHER_GODS[key];
@@ -80,9 +82,12 @@ export function readOwn(scene, lore = '') {
   // (which of their powers would do something just now, if the game says: only those are offered to their own will)
   if (raw.free !== undefined && (!Array.isArray(raw.free) || raw.free.length > OWN.powersMax || !raw.free.every((f) => typeof f === 'string' && KEY.test(f)))) return null;
   const free = raw.free === undefined ? null : raw.free.filter((f) => powers.some((p) => p.id === f));
+  if (raw.rivals !== undefined && (!Array.isArray(raw.rivals) || raw.rivals.length > OWN.rivalsMax || !raw.rivals.every(validateId))) return null;
+  const rivals = [...new Set(raw.rivals || [])];
+  const cannot = (w) => (w === 'power' && free && free.length === 0) || (w === 'contest' && rivals.length === 0);
   return {
     under, as: KINDS.includes(raw.as) ? raw.as : 'god', title, powers, order, foes: raw.foes === undefined ? null : raw.foes,
-    will: free && free.length === 0 ? will.filter((w) => w !== 'power') : will, free,
+    will: will.filter((w) => !cannot(w)), free, rivals,
   };
 }
 
@@ -173,6 +178,10 @@ export function ownLines(own, { nameOf, lord = false, talk = false, whoId = '' }
       lines.push(`- do "power": use one of your own powers because you want to: to help, to mend, to show what you can, or for a harmless jest. "power" is its id: just now ${usable.map((p) => p.id).join(', ')}. "with" is whom it is for (a villager's id), or "at" is the place. ` +
         (foePower ? `One aimed at a foe you loose only at foes who are in sight ("with" is "${FOES}"), and never at one of the valley.` : 'You harm nobody of the valley with it.'));
     }
+    if (own.will.includes('contest')) {
+      lines.push(`- do "contest": challenge another god under ${master} to a trial of powers, in sport, before your lord's eyes, and let him say who was the better. "with" is one of these: ` +
+        `${own.rivals.map((id) => `${id} (${nameOf(id)})`).join(', ')}. "say" is your challenge, or what you call out to your lord as it begins. Nobody is harmed. A rare and merry thing, for when you are proud, bored or stung by something they said.`);
+    }
     if (own.will.includes('strike')) lines.push(`- do "strike", with "${FOES}": go at the nearest foe with all you have. Only when foes are in sight. One of the valley you do not strike down unless your lord says so, however much you would like to.`);
   }
   return lines;
@@ -184,6 +193,7 @@ export function willStep(raw, { own, known, at, partner, say, about }) {
   const plain = { at: null, with: null, say, reply: '', about: null };
   // (there must be something to say: nobody flies across the valley to stand mute)
   if (raw.do === 'seek_lord') return say === '' ? null : { do: 'seek_lord', ...plain, with: own.under, about };
+  if (raw.do === 'contest') return own.rivals.includes(partner) ? { do: 'contest', ...plain, with: partner } : null;
   const foes = own.foes === null || own.foes > 0;
   // (whoever they name, it is the foes they go at: one of the valley is struck only at their lord's word)
   if (raw.do === 'strike') return foes && raw.with === FOES ? { do: 'strike', ...plain, with: FOES } : null;
@@ -193,7 +203,7 @@ export function willStep(raw, { own, known, at, partner, say, about }) {
   if (power.on === 'self') return step;
   if (power.on === 'place') return { ...step, at };
   if (power.on === 'foe') return foes && raw.with === FOES ? { ...step, with: FOES } : null;
-  return known.includes(partner) || (own.under && partner === own.under) ? { ...step, with: partner } : null;
+  return known.includes(partner) ? { ...step, with: partner } : null;
 }
 
 // One of the three steps, made safe, or null.

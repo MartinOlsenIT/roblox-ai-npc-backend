@@ -205,6 +205,16 @@ test('of their own will they come to their lord, use a power or go at a foe, whe
   assert.deepEqual(r.body.steps.map((s) => [s.do, s.with, s.power]), [['power', id('Ketil'), 'vindr_lift']]);
   r = await think({ ...WILL, free: ['vindr_gust'] });
   assert.deepEqual(r.body.steps.map((s) => s.do), ['stroll']);
+  // A contest with another god of the court, when one is free for it.
+  steps.splice(0, 3, step({ do: 'contest', with: id('Ketil'), say: 'Ketil! Your sun against my wind. Let our lord judge.' }));
+  const TRIAL = { ...WILL, will: ['contest'], rivals: [id('Ketil')] };
+  assert.deepEqual(readOwn({ own: { ...TRIAL, rivals: [] } }, 'sky').will, []);
+  assert.equal(readOwn({ own: { ...TRIAL, rivals: ['a b'] } }, 'sky'), null);
+  r = await think(TRIAL);
+  assert.deepEqual(r.body.steps.map((s) => [s.do, s.with]), [['contest', id('Ketil')]]);
+  assert.ok(last().includes('do "contest"') && last().includes(`${id('Ketil')} (Ketil)`), last().slice(-2500));
+  r = await think({ ...TRIAL, rivals: [id('Solveig')] });
+  assert.deepEqual(r.body.steps.map((s) => s.do), ['stroll'], 'only one who is free for it');
   // A game that says nothing of a will gets none, and a villager with nothing of their own neither.
   r = await think(OWN);
   assert.ok(!last().includes('OF YOUR OWN WILL'));
