@@ -224,6 +224,7 @@ thought of theirs as `scene.own` (the game's own fixed words, never anything typ
 
 ```
 own = { under: "sky",                      // the god who raised them and is their lord (a god's key), or left out
+        as: "god",                         // or "champion": a mortal still, lent a power. Left out: "god"
         title: "god of the wind",          // at most 80 characters
         powers: [ { id: "vindr_gust", name: "Gust", does: "throws one foe back with a wall of wind", on: "foe" } ],
         order: { what: "guard", on: "villager_Solveig", power: "vindr_gust" } }   // the order they are under now, or left out
@@ -233,12 +234,13 @@ At most 8 powers: `id` a key, `name` 40 and `does` 120 characters, `on` one of `
 `order.what` is one of `follow`, `ward`, `hold`, `guard`, `strike`, `use`. They are then told what they are, who raised
 them, what each power does and what order they are under, and the answer of a talk (`then`) can carry three steps more:
 
-- `guard` with a villager, or with the one they speak with (stay by them)
+- `guard` with a villager, or with the one they speak with (stay by them), or with nobody and `at` a place or null (keep watch there, or where they stand)
 - `strike` with a villager or `"foes"` (whoever is a foe there: the game picks): only when their lord is the one speaking
 - `power` with `power` = one of their own ids, and `with` (a villager, the one spoken with, or `"foes"`) or `at` (a place)
   as the power's aim says. A power aimed at a foe is loosed only on their lord's word.
 
-Their lord speaks when the talk's `speaker` is the god in `under`. What their lord tells them to do they do. The game
+A god who is not of the world (the sky god outside a sky world) is no lord there: it is as if `under` was left out, and
+nothing is refused. Their lord speaks when the talk's `speaker` is the god in `under`. What their lord tells them to do they do. The game
 carries the steps out and reports the errand as any other. `test/worker-own.test.js`.
 
 The owner's page says which lore a world has. `test/worker-lore.test.js` holds the two apart.

@@ -14,7 +14,7 @@ import {
   isGuest, isGod, presenceOf, madeLines,
 } from './lib.js';
 import { GODS } from './world.js';
-import { SKY_PRAYED, skyFaithLines, prayedName } from './lore.js';
+import { SKY_PRAYED, skyFaithLines, prayedName, loreOf } from './lore.js';
 import { deedOf, deedLine, deedShakes, ownWords, POWER_WORDS } from './deeds.js';
 import { VOICE, voiceLine } from './voices.js';
 import { OWN_STEPS, NOTHING, readOwn, ownLines, ownStep } from './own.js';
@@ -268,7 +268,7 @@ export function validateThinkRequest(body) {
   const skyFaith = scene.faith ? scene.faith[SKY_PRAYED.key] : undefined;
   if (skyFaith !== undefined && !isInt(skyFaith, 0, 100)) return fail('bad faith');
   // What they are and can do beyond a mortal, and the order they are under (own.js).
-  const own = readOwn(scene);
+  const own = readOwn(scene, loreOf(sessionId));
   if (!own) return fail('bad own');
 
   return {
@@ -599,8 +599,10 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
     const partner = real(raw.with);
     if (talk && OWN_STEPS.includes(raw.do)) {
       if (steps.some((s) => s.do === raw.do)) continue;
-      const step = ownStep(raw, { own, lord, who: talk.who, known, at, partner, plain: { at: null, with: talk.who, say, reply: '', about: null } });
+      const step = ownStep(raw, { own, lord, who: talk.who, known, at, partner, playerId, plain: { at: null, with: talk.who, say, reply: '', about: null } });
       if (step) steps.push(step);
+      // (which step fell away, in keys only: so that a live trial shows why a command led to nothing)
+      else console.log(`own step dropped: ${[raw.do, raw.with, raw.power, raw.at].map((v) => (typeof v === 'string' && /^[A-Za-z0-9_' -]{1,40}$/.test(v) ? v : '?')).join(' / ')}${lord ? ' (lord)' : ''}`);
       continue;
     }
     if (talk && TALK_STEPS.includes(raw.do)) {

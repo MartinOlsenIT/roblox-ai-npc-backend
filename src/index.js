@@ -39,7 +39,7 @@ import {
   json, badRequest, logSecurity, securityInsert, loadNpc, toMemory, todayUtc, meteredDb, dbUseSample, dbUseKind, dbUseStatement,
   reserveCall, reserveGlobal, takeAllowance, limitsFrom, askCharacter, spendThisMonth, monthIsSpent, keptStatement, WHILE_HERE,
 } from './common.js';
-import { MIND_LIMITS, gossipWeight, cutAtWord } from './minds.js';
+import { MIND_LIMITS, NEWCOMER, gossipWeight, cutAtWord } from './minds.js';
 import { farLines, FARS } from './voices.js';
 import { handleVoice } from './voice-routes.js';
 import { readOwn, ownLines } from './own.js';
@@ -242,7 +242,7 @@ async function handleMessage(env, body, path) {
   const did = readDid(body.scene);
   if (did === null) return badRequest(env, path, 'bad scene', body);
   // What the one spoken to is and can do beyond a mortal, and whether the one who speaks is the god who raised them (own.js).
-  const own = readOwn(body.scene);
+  const own = readOwn(body.scene, loreOf(sessionId));
   if (!own) return badRequest(env, path, 'bad scene', body);
   const lord = Boolean(own.under) && aboutId === own.under;
 
@@ -326,7 +326,7 @@ async function handleMessage(env, body, path) {
         made: madeOf(JSON.parse(npc.core)),
         names,
         plan: doing.plan ? planLines({ scene: planScene, playerId, who: aboutId, folk }) : null,
-        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound), ...ownLines(own, { nameOf: namer({ playerId, names }), lord, talk: doing.plan }), ...farLines(FARS.includes(body.scene.far) ? body.scene.far : '')],
+        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound), ...ownLines(own, { nameOf: namer({ playerId, names }), lord, talk: doing.plan, whoId: aboutId === playerId ? NEWCOMER : aboutId }), ...farLines(FARS.includes(body.scene.far) ? body.scene.far : '')],
         beliefs: [
           ...beliefLines(
             pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),

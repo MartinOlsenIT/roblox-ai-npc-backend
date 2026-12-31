@@ -196,7 +196,7 @@ export const answerForSky = (text) => text.replaceAll('The newcomer', SKY_PLAYER
 // ---------------------------------------------------------------------------
 
 // The fields of a request where somebody is named by key, alone or in a list. Words somebody typed are never looked at.
-const WHO = new Set(['speaker', 'visitor', 'god', 'who', 'whom', 'by', 'about', 'made_by', 'asker', 'partner', 'under']);
+const WHO = new Set(['speaker', 'visitor', 'god', 'who', 'whom', 'by', 'about', 'made_by', 'asker', 'partner']);
 const WHO_LISTS = new Set(['people', 'sees', 'listeners', 'to', 'present']);
 
 // The key of one who is named in this request and is not of this world, or null.

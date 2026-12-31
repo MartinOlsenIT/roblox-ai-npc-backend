@@ -63,22 +63,31 @@ const step = (s) => ({ do: 'stroll', at: 'here', with: 'nobody', say: '', reply:
 
 test('what the game says of them is read strictly, and nothing typed gets through as a key', () => {
   assert.equal(readOwn({}), NOTHING);
-  assert.deepEqual(readOwn({ own: OWN }).powers.map((p) => [p.id, p.on]), [['vindr_gust', 'foe'], ['vindr_lift', 'living'], ['vindr_calm', 'place']]);
+  assert.deepEqual(readOwn({ own: OWN }, 'sky').powers.map((p) => [p.id, p.on]), [['vindr_gust', 'foe'], ['vindr_lift', 'living'], ['vindr_calm', 'place']]);
   assert.equal(readOwn({ own: { under: 'nobody_known', title: 'x' } }).under, '');
   assert.equal(readOwn({ own: { title: '<b>god</b> of the wind' } }).title, 'bgod/b of the wind');
   for (const bad of ['god', 7, { under: 7 }, { powers: 'gust' }, { powers: [{ id: 'a b', does: 'x' }] }, { powers: [{ id: 'a' }] }, { powers: new Array(9).fill({ id: 'a', does: 'x' }) }, { order: 'guard' }, { order: { what: 'guard', on: 'a b' } }]) {
     assert.equal(readOwn({ own: bad }), null, JSON.stringify(bad));
   }
-  assert.deepEqual(readOwn({ own: { ...OWN, order: { what: 'guard', on: id('Solveig') } } }).order, { what: 'guard', on: id('Solveig'), power: null });
+  assert.deepEqual(readOwn({ own: { ...OWN, order: { what: 'guard', on: id('Solveig') } } }, 'sky').order, { what: 'guard', on: id('Solveig'), power: null });
   assert.equal(readOwn({ own: { ...OWN, order: { what: 'dance' } } }).order, null);
   assert.deepEqual(ownLines(NOTHING, {}), []);
 });
 
 test('the steps of their own: only a real power, a real villager, and a foe only on the lord\'s word', () => {
-  const own = readOwn({ own: OWN });
+  const own = readOwn({ own: OWN }, 'sky');
+  assert.equal(own.under, 'sky');
+  assert.equal(readOwn({ own: OWN }, '').under, '');
   const ctx = (lord) => ({ own, lord, who: 'sky', known: [id('Solveig')], at: null, plain: { at: null, with: 'sky', say: '', reply: '', about: null } });
   assert.equal(ownStep({ do: 'guard', with: id('Solveig') }, { ...ctx(false), partner: id('Solveig') }).with, id('Solveig'));
   assert.equal(ownStep({ do: 'guard', with: 'sky' }, { ...ctx(false), partner: 'sky' }).with, 'sky');
+  // (naming the player behind the shape is naming the one spoken with)
+  assert.equal(ownStep({ do: 'guard', with: 'the_newcomer' }, { ...ctx(false), partner: '7', playerId: '7' }).with, 'sky');
+  assert.equal(ownStep({ do: 'power', power: 'vindr_lift', with: 'the_newcomer' }, { ...ctx(false), partner: '7', playerId: '7' }).with, 'sky');
+  // (a place can be watched over)
+  assert.deepEqual(ownStep({ do: 'guard', with: 'nobody', at: 'the_well' }, { ...ctx(false), at: 'the_well', partner: 'nobody' }), { do: 'guard', at: 'the_well', with: null, say: '', reply: '', about: null });
+  assert.equal(ownStep({ do: 'guard', with: 'nobody', at: 'here' }, { ...ctx(false), partner: 'nobody' }).at, null);
+  assert.equal(ownStep({ do: 'guard', with: 'nobody', at: 'the_moon' }, { ...ctx(false), partner: 'nobody' }), null);
   assert.equal(ownStep({ do: 'guard', with: 'villager_Nobody' }, { ...ctx(true), partner: 'villager_Nobody' }), null);
   assert.equal(ownStep({ do: 'strike', with: id('Solveig') }, { ...ctx(false), partner: id('Solveig') }), null);
   assert.equal(ownStep({ do: 'strike', with: id('Solveig') }, { ...ctx(true), partner: id('Solveig') }).with, id('Solveig'));
@@ -102,7 +111,7 @@ test('a god under the sky god knows what they are, and does what their lord tell
   const said = last();
   assert.ok(said.includes(`It was ${SKY_NAME} who raised you`) && said.includes('you are god of the wind') && said.includes('they are your lord'), said.slice(0, 900));
   assert.ok(said.includes('- vindr_gust ("Gust"): throws one foe back with a wall of wind (aimed at a foe)') && said.includes('- vindr_calm: stills the air over a place (worked on a place)'));
-  assert.ok(said.includes('The one speaking to you now is your lord') && said.includes('- strike:') && said.includes('- power:'));
+  assert.ok(said.includes('The one speaking to you now is your lord') && said.includes('- do "strike":') && said.includes('- do "power":') && said.includes('"with" is "sky"'));
   assert.ok(said.includes(`their name is ${SKY_NAME}`) && said.includes('"Sky" is no name') && !said.includes("no god's name"));
   // The tool can carry the steps, and one power is used once.
   const tool = calls.at(-1).tools.find((t) => t.name === 'npc_reply');
@@ -140,8 +149,15 @@ test('a thought knows what they are and the order they are under, and the sky go
   assert.ok(last().includes(`YOUR LORD'S ORDER. ${SKY_NAME} has told you to watch over Solveig and keep them from harm`), last().slice(-1500));
   assert.ok(last().includes('YOUR OWN POWERS') && !last().includes('STEPS OF YOUR OWN'));
   assert.equal((await think(SKY, { own: { powers: 'all' } })).status, 400);
-  assert.equal((await think(PLAIN, { own: OWN })).status, 400);
-  assert.equal((await talk(PLAIN, 'Bjarni', 'Hello.', {}, { own: OWN })).status, 400);
+  // (in another world the sky god is nobody's lord: it is as if no lord was named, and nothing is refused)
+  assert.equal((await think(PLAIN, { own: OWN })).status, 200);
+  assert.ok(!last().includes(SKY_NAME) && !last().includes('your lord') && last().includes('YOUR OWN POWERS'));
+  assert.equal((await talk(PLAIN, 'Bjarni', 'Hello.', { speaker: 'thor' }, { own: OWN })).status, 200);
+  assert.ok(!last().includes(SKY_NAME) && !last().includes('your lord'));
+  await post('/npc/end-conversation', { ...PLAIN, npcId: id('Bjarni'), gameDay: 4, speaker: 'thor' });
+  // A mortal champion is told so.
+  r = await think(SKY, { own: { under: 'sky', as: 'champion', title: 'the champion', powers: [WIND[0]] } });
+  assert.ok(last().includes('You are a mortal still') && last().includes(`It was ${SKY_NAME} who chose you`) && !last().includes('you are a god under them'), last().slice(-900));
   // Thor can stand as the one who raised somebody in an ordinary world.
   r = await talk(PLAIN, 'Bjarni', 'Hold the gate.', { speaker: 'thor' }, { own: { under: 'thor', title: 'a god of the gate' } });
   assert.equal(r.status, 200, JSON.stringify(r.body));
