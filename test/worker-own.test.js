@@ -111,7 +111,7 @@ test('a god under the sky god knows what they are, and does what their lord tell
   const said = last();
   assert.ok(said.includes(`It was ${SKY_NAME} who raised you`) && said.includes('you are god of the wind') && said.includes('they are your lord'), said.slice(0, 900));
   assert.ok(said.includes('- vindr_gust ("Gust"): throws one foe back with a wall of wind (aimed at a foe)') && said.includes('- vindr_calm: stills the air over a place (worked on a place)'));
-  assert.ok(said.includes('The one speaking to you now is your lord') && said.includes('- do "strike":') && said.includes('- do "power":') && said.includes('"with" is "sky"'));
+  assert.ok(said.includes('The one speaking to you now is your lord') && said.includes('- do "strike":') && said.includes('you do not ask for names') && said.includes('- do "power":') && said.includes('"with" is "sky"'));
   assert.ok(said.includes(`their name is ${SKY_NAME}`) && said.includes('"Sky" is no name') && !said.includes("no god's name"));
   // The tool can carry the steps, and one power is used once.
   const tool = calls.at(-1).tools.find((t) => t.name === 'npc_reply');

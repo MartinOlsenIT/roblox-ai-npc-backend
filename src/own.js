@@ -132,7 +132,10 @@ export function ownLines(own, { nameOf, lord = false, talk = false, whoId = '' }
         `A power worked on a place takes the place in "at" (or "here"). For a power aimed at a foe, "with" may be "${FOES}": whoever is a foe here.` +
         (master ? ' A power aimed at a foe you loose at your lord\'s word, and when they give it the entry is there at once.' : ' A power aimed at a foe is not for a talk like this one.'));
     }
-    if (master) lines.push(`- do "strike": when your lord tells you to strike somebody down: go at the villager in "with" (or "${FOES}") with all you have, until they are down.`);
+    if (master) {
+      lines.push(`- do "strike": when your lord tells you to strike somebody down: go at the villager in "with" with all you have, until they are down. ` +
+        `When they name nobody ("my foes", "them", "whoever comes"), "with" is "${FOES}": you know a foe of your lord when you see one, and you do not ask for names.`);
+    }
     lines.push('If you say that you watch over somebody or something, strike, or use a power, the entry for it is in "then": "stroll" is not it. What none of your powers can do, you say that you cannot.');
   }
   return lines;
