@@ -185,7 +185,7 @@ export function ownLines(own, { nameOf, lord = false, talk = false, whoId = '' }
     }
     if (own.will.includes('contest')) {
       lines.push(`- do "contest": challenge another god under ${master} to a trial of powers, in sport, before your lord's eyes, and let him say who was the better. "with" is one of these: ` +
-        `${own.rivals.map((id) => `${id} (${nameOf(id)})`).join(', ')}. "say" is your challenge, or what you call out to your lord as it begins. Nobody is harmed. A rare and merry thing, for when you are proud, bored or stung by something they said.`);
+        `${own.rivals.map((id) => `${id} (${nameOf(id)})`).join(', ')}. "say" is your challenge, or what you call out to your lord as it begins. Nobody is harmed. Your lord is never the other one: a dare to them you say to their face, with "seek_lord". A rare and merry thing, for when you are proud, bored or stung by something they said.`);
     }
     if (own.will.includes('strike')) lines.push(`- do "strike", with "${FOES}": go at the nearest foe with all you have. Only when foes are in sight. One of the valley you do not strike down unless your lord says so, however much you would like to.`);
   }

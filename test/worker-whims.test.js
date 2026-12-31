@@ -23,6 +23,10 @@ test('a whim lasts the day, is another the next, and leaves no hole in the words
     const alone = whimOf({ npcId: id('Bjarni'), day });
     assert.ok(!/[{}]/.test(alone) && !alone.includes('undefined'), alone);
   }
+  // (one raised to a god does not come with the same jest each time)
+  const jests = new Set();
+  for (let day = 0; day < 400; day++) { const w = whimOf({ ...a, day, lord: 'Buri' }); if (w.includes('a jest about')) jests.add(w); }
+  assert.ok(jests.size >= 6, [...jests].join('\n'));
   assert.ok(seen.size > WHIMS.length * 0.8, `only ${seen.size} different`);
   assert.ok(none > 60 && none < 180, `${none} days of 400 without one`);
   // (not everybody the same one on the same day)

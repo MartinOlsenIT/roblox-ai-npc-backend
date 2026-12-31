@@ -44,7 +44,8 @@ export const WHIMS = [
   'You have a question for {they}, a daft one, and it has been bothering you since you woke.',
 ];
 
-// One who was raised to a god, or lent a power. {lord}: the one who raised them.
+// One who was raised to a god, or lent a power. {lord}: the one who raised them. {thing}: one of THINGS (left to itself a small model makes
+// the same jest about a cloud each time).
 export const HIGH_WHIMS = [
   'You are weary of standing about like a post when you have a power like yours. You want to use it on something today, and to be seen.',
   'You want to know whether anybody down in the valley has begun to pray to YOU. You would not mind a small altar.',
@@ -59,10 +60,13 @@ export const HIGH_WHIMS = [
   'You have found out something your power can do that nobody has told you of, or you think so. You want {lord} to see it.',
   'You want a task with some danger in it. You will ask {lord} for one if none comes.',
   'You are fretting over {one}, whom you knew when you were mortal, and you keep an eye on them from afar.',
-  'You have made a jest about the heavens. You believe it is the first one ever made up there. {lord} must hear it.',
-  'You want to challenge {lord} to a friendly contest. You know that you will lose. That is not the point.',
+  'You have made a jest about {thing}. You believe it is the first one ever made in the heavens. {lord} must hear it.',
+  'You want to dare {lord} to their face to something small and silly: who can stare longest, who can keep from laughing. You know that you will lose. That is not the point.',
   'You have been wondering what {lord} was like before all this, and today you mean to ask.',
 ];
+
+export const THINGS = ['eagles', 'the moon', 'people who snore', 'goats on roofs', 'the high chairs in the hall', 'rainbows', 'long beards', 'fishermen',
+  'thunder', 'the smith and his thumb', 'people who pray with their mouth full', 'geese', 'old boots', 'the wind under a skirt of mail', 'porridge', 'ravens who think they are wise'];
 
 // A small even hash (FNV-1a): the same words give the same number everywhere.
 function draw(text) {
@@ -106,7 +110,8 @@ export function whimOf({ npcId, day, others = [], lord = null, they = 'the newco
   if (draw(`${seed}|has`) % 10 >= (lord ? WHIM_DAYS.high : WHIM_DAYS.villager)) return '';
   const list = (lord ? HIGH_WHIMS : WHIMS).filter((w) => others.length > 0 || !w.includes('{one}'));
   const one = others.length ? others[draw(`${seed}|one`) % others.length] : '';
-  return list[draw(`${seed}|what`) % list.length].replaceAll('{one}', () => one).replaceAll('{lord}', () => lord).replaceAll('{they}', () => they);
+  return list[draw(`${seed}|what`) % list.length].replaceAll('{one}', () => one).replaceAll('{lord}', () => lord).replaceAll('{they}', () => they)
+    .replaceAll('{thing}', () => THINGS[draw(`${seed}|thing`) % THINGS.length]);
 }
 
 // The line they are told. grave: something is at hand that leaves no room for it.
