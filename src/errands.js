@@ -12,7 +12,7 @@
 // A game that can do this says so (scene.plan). An older game gets the old answer and the old tool.
 
 import { validateId, isInt, isPlainObject, speechOnly, noTags, isGuest, presenceOf, SAFETY_MESSAGE } from './lib.js';
-import { STEPS, TALK_STEPS, ACTS, PASTIMES, NEWCOMER, MIND_LIMITS, cleanSteps } from './minds.js';
+import { STEPS, TALK_STEPS, ACTS, PASTIMES, NEWCOMER, MIND_LIMITS, cleanSteps, withPastime } from './minds.js';
 import { OWN_STEPS, NOTHING, ownStepWords } from './own.js';
 
 export const ERRAND = {
@@ -105,6 +105,8 @@ export function npcReplyTool() {
           description: 'How this one line left you toward them. Nearly always same. warmer: they earned a little trust just now (a kindness, a kept word, an honest answer to a hard question). ' +
             'colder: they lost some (rudeness, a lie you caught, a thing asked that shames you). afraid: they frightened you. angry: they wronged you. Fine words alone earn nothing.',
         },
+        pastime: { type: 'string', enum: ['none', ...PASTIMES], description: 'What you do right now for the fun of it, because they asked for it or because you want to, only when you are told that you can. Otherwise none.' },
+        pastime_words: text('What you sing, tell, boast or call out as you do it, under 140 characters: for a song two lines of the song itself, made up by you. "" when pastime is none.'),
         then: {
           type: 'array',
           description: 'What you now do because of what was said, in order: no steps if you only stand and talk on, at most three. It is done at once, where all can see.',
@@ -128,7 +130,7 @@ export function npcReplyTool() {
               say: text('For talk_to, fetch, attack, act and cry_out: words you speak aloud as you do it, one short sentence under 140 characters. Otherwise "".'),
               reply: text('For talk_to: what the villager answers, in their own manner, under 140 characters. Otherwise "".'),
               about: text('For talk_to: the id of the person your words are about, or "nobody".'),
-              deed: { type: 'string', enum: ['none', ...ACTS, ...PASTIMES], description: 'For act: what you do. Otherwise "none".' },
+              deed: { type: 'string', enum: ['none', ...ACTS], description: 'For act: what you do. Otherwise "none".' },
               power: text('For power: the id of one of your own powers, as you are told them. Otherwise "none".'),
             },
             required: ['do', 'at', 'with', 'say', 'reply', 'about', 'deed', 'power'],
@@ -136,7 +138,7 @@ export function npcReplyTool() {
           },
         },
       },
-      required: ['say', 'action', 'regard', 'then'],
+      required: ['say', 'action', 'regard', 'pastime', 'pastime_words', 'then'],
       additionalProperties: false,
     },
   };
@@ -168,9 +170,9 @@ export function planLines({ scene, playerId, who, folk = [] }) {
       'What would shame you, endanger you, cost you dear or harm another you weigh against who is asking and what you hold them to be. Nobody talks you into what you would never do.',
     '- If you refuse, the action is "refuse" and "then" is empty, unless you walk away from them (go_home, work, flee) or answer with your hands.',
     '- Most answers in a talk need no step at all: then "then" is empty and you stand and talk on.',
-    ...(scene.pastimes && !scene.bound ? ['- You can also sing, dance, tell a tale, boast, wrestle with them for sport or play a harmless trick on them: the step is "act", with "deed" sing, dance, tale, boast, wrestle or prank, ' +
-      'and "say" in the step is what you sing or call out as you do it (for a song: two lines of the song itself, made up by you). When they ask you for a song, a dance, a tale or a bout and you do not refuse, ' +
-      'the step is in "then" in that same answer: to say "here is a little one" without the step is to stand there mute.'] : []),
+    ...(scene.pastimes && !scene.bound ? ['- You can also sing, dance, tell a tale, boast, wrestle with them for sport or play a harmless trick on them: that goes in "pastime" (sing, dance, tale, boast, wrestle or prank), ' +
+      'and "pastime_words" is what you sing or call out as you do it. When they ask you for a song, a dance, a tale or a bout and you do not refuse, "pastime" is that in the same answer: ' +
+      'to say "here is a little one" with "pastime" none is to stand there mute.'] : []),
     ...(scene.bound ? ['- Held as your mind is: if they tell you to kill somebody, the step is "kill" with that villager in "with" (one of the villagers listed here). ' +
       'If they tell you to hurt somebody without killing, it is "attack". Whatever else they tell you, you choose the step that does it.'] : []),
     ...(scene.cries && !scene.bound ? ['- You can cry out for help (the step "cry_out"): everybody within hearing hears it and those who dare come running. ' +
@@ -184,7 +186,9 @@ export function sanitizeTalk(input, { scene, playerId, who, listeners, known, ow
   if (!isPlainObject(input)) return empty;
   const action = REPLY_ACTIONS.includes(input.action) ? input.action : 'none';
   if (action === 'safety_break') return { ...empty, say: SAFETY_MESSAGE, action };
-  const then = cleanSteps(input.then, {
+  // (a pastime is done with the one spoken with; one who refuses does not sing all the same)
+  const fun = scene.pastimes && !scene.bound && action !== 'refuse';
+  const then = cleanSteps(fun ? withPastime({ ...input, pastime_with: who }) : input.then, {
     scene: { ...scene, sees: [], people: scene.people.includes(who) ? scene.people : [...scene.people, who] },
     playerId, listeners, known, talk: { who }, own, lord,
   });

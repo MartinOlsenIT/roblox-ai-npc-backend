@@ -17,7 +17,7 @@ import { GODS } from './world.js';
 import { SKY_PRAYED, skyFaithLines, prayedName, loreOf } from './lore.js';
 import { deedOf, deedLine, deedShakes, ownWords, POWER_WORDS } from './deeds.js';
 import { VOICE, voiceLine } from './voices.js';
-import { OWN_STEPS, WILLS, NOTHING, readOwn, ownLines, ownStep, willStep } from './own.js';
+import { OWN_STEPS, WILLS, NOTHING, masterOf, readOwn, ownLines, ownStep, willStep } from './own.js';
 import { whimLines, moodLines } from './whims.js';
 
 // ---------------------------------------------------------------------------
@@ -36,6 +36,19 @@ export const ACTS = ['insult', 'mock', 'shove', 'threaten', 'spit_on', 'throw_at
 // one in them need somebody close by who is not a god; the others are done for whoever stands there, or for nobody.
 export const PASTIMES = ['sing', 'dance', 'tale', 'boast', 'wrestle', 'prank'];
 const PAIRED = ['wrestle', 'prank'];
+// Asked for as an entry among the steps, a small model talked about the song and left the step out. So each answer has a
+// question of its own for it, "pastime", that is always answered ("none" most times): here it is turned into the step.
+// close: who is close by, for a bout with nobody named. Returns the steps with the pastime first.
+export function withPastime(input, close = []) {
+  const steps = Array.isArray(input.steps || input.then) ? input.steps || input.then : [];
+  const deed = input.pastime;
+  if (!PASTIMES.includes(deed) || steps.some((s) => isPlainObject(s) && s.do === 'act' && s.deed === deed)) return steps;
+  const say = typeof input.pastime_words === 'string' ? input.pastime_words : '';
+  const named = typeof input.pastime_with === 'string' && input.pastime_with !== '' ? input.pastime_with : 'nobody';
+  const mate = PAIRED.includes(deed) && named === 'nobody' && close.length ? close[0] : named;
+  // (the same words are not said again in a step after it)
+  return [{ do: 'act', deed, with: mate, say }, ...steps.filter((s) => !(isPlainObject(s) && s.do === 'talk_to' && say !== '' && s.say === say))];
+}
 
 export const PRAYER_KINDS = [
   'thanks', 'protection', 'healing', 'weather', 'food', 'love', 'courage', 'revenge', 'grief', 'a_sign',
@@ -407,9 +420,9 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
   lines.push(...ownLines(own, { nameOf }));
   // (a killing, a fire, a body: nobody thinks of riddles then)
   const grave = scene.gathering === true || scene.sights.some((s) => (isDeed(s) ? deedShakes(s) : SHAKING.has(s.what)));
-  lines.push(...whimLines(whim, { grave }));
-  // (one with a lord has greater things to do for fun, and something seen just now comes first)
-  if (scene.pastimes && !own.under && !scene.sights.some(isDeed)) lines.push(...moodLines(mood, { grave }));
+  // (what they are up to toward their lord waits while they cannot go to them)
+  const lord = masterOf(own);
+  if (!(lord && !own.will.includes('seek_lord') && whim.includes(lord))) lines.push(...whimLines(whim, { grave }));
   for (const p of prayers.filter((x) => asksForSomething(x.kind))) {
     lines.push(`On day ${p.gameDay} you prayed to ${godName(p.god)} for ${KIND_WORDS[p.kind]}, and you have had no answer yet.`);
   }
@@ -446,8 +459,9 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
     ] : []),
     // What they do for the fun of it. Without this they only work, walk and worry.
     ...(scene.pastimes ? [
-      'Life here is not all toil and dread, and people make their own fun. In a free moment you can also (act, with a deed) sing, dance, tell a tale (tale) or boast, for whoever stands near ' +
-      '("with" is "nobody"), or wrestle for sport with somebody close by, or play a harmless trick on them (prank). "say" carries the words: a line of the song, how the tale begins, the boast itself, the dare. ' +
+      'Life here is not all toil and dread, and people make their own fun. In a free moment you can also sing, dance, tell a tale (tale) or boast, for whoever stands near, ' +
+      'or wrestle for sport with somebody close by, or play a harmless trick on them (prank). It goes in "pastime" and comes before your other steps; "pastime_words" is a line of the song, how the tale begins, the boast itself, the dare. ' +
+      'To dare somebody to a bout is to wrestle them: "pastime" is "wrestle", and you do not go over only to talk of it. Most moments it is "none". ' +
       'Make it your own, odd and particular, and never the same twice. Not when somebody grieves or danger is near.',
     ] : []),
     // Their lord, close by.
@@ -473,6 +487,8 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
       ...(spokeLately ? [`You spoke with ${them} a short while ago. You have said your piece: you do not plan to go over again now.`] : []),
       ...(god ? ['You do not go over to the god now: others are before you. You can still watch, kneel, call out, or get away.'] : ['A word in passing (hail) is all you have for the newcomer now.']),
     ] : []),
+    // (last, where it is not lost among the rest. One with a lord has greater things to do for fun, and something seen just now comes first)
+    ...(scene.pastimes && !own.under && !scene.sights.some(isDeed) ? moodLines(mood, { grave }) : []),
     '',
     'Decide with the npc_think tool what you do for the next little while.',
   );
@@ -495,6 +511,9 @@ export function npcThinkTool() {
       properties: {
         thought: text('One short sentence you think but do not say. Under 120 characters.'),
         mood: { type: 'string', enum: MOODS },
+        pastime: { type: 'string', enum: ['none', ...PASTIMES], description: 'Something you do now for the fun of it, before your other steps, only when you are told that you can. "none" most times.' },
+        pastime_with: text('For wrestle and prank: the id of the one close by you do it with. Otherwise "nobody".'),
+        pastime_words: text('What you sing, tell, boast or call out as you do it, under 140 characters. "" when pastime is "none".'),
         steps: {
           type: 'array',
           description: 'One to three things you do now, in order.',
@@ -514,7 +533,7 @@ export function npcThinkTool() {
               say: text('Words you speak aloud, one short sentence under 140 characters, or "" for silence.'),
               reply: text('For talk_to with a villager: what they answer, in their own manner, under 140 characters. Otherwise "".'),
               about: text('For talk_to: the id of the person your words are about, or "nobody".'),
-              deed: { type: 'string', enum: ['none', ...ACTS, ...PASTIMES], description: 'For act: what you do. Otherwise "none".' },
+              deed: { type: 'string', enum: ['none', ...ACTS], description: 'For act: what you do. Otherwise "none".' },
               power: text('For power: the id of one of your own powers. Otherwise "none".'),
             },
             required: ['do', 'at', 'with', 'say', 'reply', 'about', 'deed', 'power'],
@@ -529,7 +548,7 @@ export function npcThinkTool() {
         if_i_bump: text('What you say if you walk into somebody by mistake. Under 60 characters.'),
         if_bumped: text('What you say if somebody walks into you. Under 60 characters.'),
       },
-      required: ['thought', 'mood', 'steps', 'pray_to', 'pray_for', 'prayer', 'hail', 'gasp', 'if_i_bump', 'if_bumped'],
+      required: ['thought', 'mood', 'pastime', 'pastime_with', 'pastime_words', 'steps', 'pray_to', 'pray_for', 'prayer', 'hail', 'gasp', 'if_i_bump', 'if_bumped'],
       additionalProperties: false,
     },
   };
@@ -616,7 +635,11 @@ export const TALK_STEPS = ['follow', 'wait', 'lead', 'fetch', 'cry_out', 'kill']
 // them, lead them or fetch somebody, and carry word to a villager who is not close by (the game walks them there).
 // own, lord: what the one who answers has of their own, and whether the one they speak with is their lord (own.js).
 export function cleanSteps(rawSteps, { scene, playerId, listeners, known = listeners, talk = null, own = NOTHING, lord = false }) {
-  const real = (id) => (typeof id === 'string' && /^the[ _]newcomer$/i.test(id) ? playerId : id);
+  // (now and then the AI writes a name where an id belongs: "Gorm" is villager_Gorm when there is one)
+  const byName = (id) => (known.includes(id) || !/^[A-Za-z]{2,40}$/.test(id) ? id : known.find((k) => k.toLowerCase() === `villager_${id.toLowerCase()}`) || id);
+  const real = (id) => (typeof id !== 'string' ? id : /^the[ _]newcomer$/i.test(id) ? playerId : byName(id));
+  // (which step fell away, in keys only: so that a live trial shows why a thought or a word led to nothing)
+  const dropped = (raw) => console.log(`step dropped: ${[raw.do, raw.with, raw.deed].map((v) => (typeof v === 'string' && /^[A-Za-z0-9_' -]{1,40}$/.test(v) ? v : '?')).join(' / ')}`);
   const steps = [];
 
   for (const raw of Array.isArray(rawSteps) ? rawSteps : []) {
@@ -680,6 +703,7 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
         // (for the fun of it: with somebody for the two that need one, else for whoever stands there)
         const mate = scene.people.includes(partner) && (listeners.includes(partner) || partner === playerId) ? partner : null;
         if (mate || !PAIRED.includes(raw.deed)) steps.push({ do: 'act', at: null, with: mate, say, reply: '', about: null, deed: raw.deed });
+        else dropped(raw);
         continue;
       }
       if (close && ACTS.includes(raw.deed)) {
@@ -703,8 +727,10 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
       continue;
     }
     const villager = listeners.includes(partner) || (talk !== null && known.includes(partner) && partner !== talk.who);
-    if ((!scene.people.includes(partner) && !(talk && villager)) || say === '') continue;
-    if (!villager && partner !== playerId && !isGuest(partner)) continue;
+    if ((!scene.people.includes(partner) && !(talk && villager)) || say === '' || (!villager && partner !== playerId && !isGuest(partner))) {
+      dropped(raw);
+      continue;
+    }
     const about = real(raw.about);
     steps.push({
       do: 'talk_to',
@@ -723,7 +749,8 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
 // the villagers close by, "known" every villager one can speak about.
 export function sanitizeThought(input, { scene, playerId, listeners, known = listeners, canPray, names = [], skyFaith = null }) {
   if (!isPlainObject(input)) return null;
-  const steps = cleanSteps(input.steps, { scene, playerId, listeners, known, own: scene.own || NOTHING });
+  const close = scene.people.filter((id) => listeners.includes(id));
+  const steps = cleanSteps(scene.pastimes ? withPastime(input, close) : input.steps, { scene, playerId, listeners, known, own: scene.own || NOTHING });
   if (steps.length === 0) steps.push({ do: 'stroll', at: null, with: null, say: '', reply: '', about: null });
 
   let prayer = null;

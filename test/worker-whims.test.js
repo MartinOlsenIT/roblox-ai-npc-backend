@@ -70,8 +70,30 @@ test('villagers sing, dance and wrestle when the game can show it', () => {
   assert.equal(['wrestle', 'prank'].includes(moodOf({ npcId: id('Bjarni'), day: 1, hour: 12 })), false);
   for (const p of PASTIMES) {
     assert.ok(DEEDS[p] && DEEDS[p].weight <= 3, p);
-    for (const tool of [npcThinkTool().input_schema.properties.steps, npcReplyTool().input_schema.properties.then]) assert.ok(tool.items.properties.deed.enum.includes(p));
+    for (const tool of [npcThinkTool(), npcReplyTool()]) assert.ok(tool.input_schema.properties.pastime.enum.includes(p) && tool.input_schema.required.includes('pastime'));
   }
+  // The answer has a question of its own for it, and what is answered there is done first.
+  const fun = (more, scene = value.scene) => sanitizeThought({ thought: 'x', mood: 'happy', pray_to: 'nobody', pray_for: 'nothing', prayer: '', steps: [], ...more },
+    { scene, playerId: '7', listeners: [id('Ketil')], known: [id('Ketil'), id('Leif')], canPray: true }).steps.map((s) => [s.do, s.deed || null, s.with, s.say]);
+  const dare = 'Ketil, come wrestle me!';
+  const talk = { do: 'talk_to', at: 'here', with: id('Ketil'), say: dare, reply: 'Ha!', about: 'nobody', deed: 'none', power: 'none' };
+  assert.deepEqual(fun({ pastime: 'sing', pastime_with: 'nobody', pastime_words: 'Hey ho!', steps: [talk] }), [['act', 'sing', null, 'Hey ho!'], ['talk_to', null, id('Ketil'), dare]]);
+  // (a bout: a name instead of an id, or nobody at all, is still the one who stands there; the same words are not said twice)
+  for (const who of ['Ketil', id('Ketil'), 'nobody', '']) assert.deepEqual(fun({ pastime: 'wrestle', pastime_with: who, pastime_words: dare, steps: [talk] }), [['act', 'wrestle', id('Ketil'), dare]], who);
+  assert.deepEqual(fun({ pastime: 'wrestle', pastime_with: id('Leif'), pastime_words: dare, steps: [talk] }), [['stroll', null, null, '']]);
+  assert.deepEqual(fun({ pastime: 'none', pastime_with: 'nobody', pastime_words: '', steps: [{ ...talk, with: 'ketil' }] }), [['talk_to', null, id('Ketil'), dare]]);
+  // (an older game cannot show it)
+  assert.deepEqual(fun({ pastime: 'sing', pastime_with: 'nobody', pastime_words: 'Hey ho!', steps: [talk] }, thinkScene({}).value.scene), [['talk_to', null, id('Ketil'), dare]]);
+  // The mood is the last thing they are told before they answer.
+  assert.ok(inMood(value.scene).split('\n').at(-3).startsWith('THE MOOD IS ON YOU'));
+});
+
+test('what one of the court is up to toward their lord waits while they cannot go to them', () => {
+  const told = (will) => {
+    const { value } = thinkScene({ own: { under: 'thor', as: 'god', title: 'the Wind of Heaven', powers: [{ id: 'gust', does: 'a gust of wind', on: 'place' }], will } });
+    return buildThinkContent({ scene: value.scene, playerId: '7', people: [], memories: [], mind: null, faith: {}, prayers: [], canPray: true, whim: 'You have a jest. Thor must hear it.' });
+  };
+  assert.ok(told(['seek_lord']).includes('You have a jest') && !told(['power']).includes('You have a jest'));
 });
 
 test('asked for a song in a talk, they sing', () => {
@@ -79,6 +101,15 @@ test('asked for a song in a talk, they sing', () => {
   assert.equal(readPlanScene({ plan: true, pastimes: 1 }), null);
   const out = sanitizeTalk({ say: 'Listen, then!', action: 'none', regard: 'same', then: [act('sing')] }, { scene: plan, playerId: '7', who: '7', listeners: [], known: [] });
   assert.deepEqual(out.then.map((s) => [s.do, s.deed]), [['act', 'sing']]);
+  // (asked for as a step it was left out, live: now it is a question of its own)
+  const asked = (more, scene = plan) => sanitizeTalk({ say: 'Here is a little one.', action: 'none', regard: 'same', pastime: 'sing', pastime_words: 'Hey ho, the river!', then: [], ...more }, { scene, playerId: '7', who: '7', listeners: [], known: [] })
+    .then.map((s) => [s.do, s.deed, s.with, s.say]);
+  assert.deepEqual(asked({}), [['act', 'sing', '7', 'Hey ho, the river!']]);
+  assert.deepEqual(asked({ pastime: 'wrestle' }), [['act', 'wrestle', '7', 'Hey ho, the river!']]);
+  assert.deepEqual(asked({ pastime: 'none' }), []);
+  assert.deepEqual(asked({ action: 'refuse' }), []);
+  assert.deepEqual(asked({}, { ...plan, pastimes: false }), []);
+  assert.deepEqual(asked({}, { ...plan, bound: 'god' }), []);
   assert.equal(stepWords(out.then[0], () => 'x'), 'sing');
   assert.equal(stepWords({ do: 'act', deed: 'wrestle', with: id('Ketil') }, () => 'Ketil'), 'wrestle with Ketil');
   assert.ok(planLines({ scene: plan, playerId: '7', who: '7' }).some((l) => l.includes('You can also sing')));

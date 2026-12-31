@@ -100,7 +100,7 @@ export function moodOf({ npcId, day, hour, somebody = false }) {
 export function moodLines(mood, { grave = false } = {}) {
   if (!mood || grave || !Object.hasOwn(MOODS, mood)) return [];
   const [want, say] = MOODS[mood];
-  return [`THE MOOD IS ON YOU just now ${want}. Unless something that matters is at hand, that is your first step: do "act", deed "${mood}", with ${PAIRED_MOODS.includes(mood) ? 'the id of one who is close by' : '"nobody" or whoever is close by'}, and "say" is ${say}.`];
+  return [`THE MOOD IS ON YOU just now ${want}. Unless something that matters is at hand, you do it now: "pastime" is "${mood}", ${PAIRED_MOODS.includes(mood) ? '"pastime_with" is the id of one who is close by, ' : ''}and "pastime_words" is ${say}.`];
 }
 
 // npcId, day: who and when. others: names of villagers who live here. lord: the name of the one who raised them, or null.
