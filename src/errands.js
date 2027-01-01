@@ -138,8 +138,9 @@ export function npcReplyTool() {
             additionalProperties: false,
           },
         },
+        told: text('The key of what you told them just now, only when you are given such keys in [ ]. Otherwise "none".'),
       },
-      required: ['say', 'action', 'regard', 'pastime', 'pastime_with', 'pastime_words', 'then'],
+      required: ['say', 'action', 'regard', 'pastime', 'pastime_with', 'pastime_words', 'then', 'told'],
       additionalProperties: false,
     },
   };

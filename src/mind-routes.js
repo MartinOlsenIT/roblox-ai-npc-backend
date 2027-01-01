@@ -33,6 +33,8 @@ import {
   worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement, goneStatement,
   gatheringStatements, dropGathering, GATHER_OPEN_DAYS,
 } from './world-routes.js';
+import { readCase, caseThought, accusationLines } from './case.js';
+import { accusationsFor } from './case-routes.js';
 import { gatheringDue, gatherLines, toGathering, VERDICTS, GATHER } from './gatherings.js';
 import { feudOf, feudLines, markDeadly, killingToJudge, accusedLines, toDead, NO_FEUD } from './feuds.js';
 import { BOOK, keeperOf, partOf, pageDue, pickEvents, buildPageContent, sanitizePage } from './book.js';
@@ -92,6 +94,9 @@ export async function handleThink(env, body, path, ctx) {
   if (!checked.ok) return badRequest(env, path, checked.error, body);
   const { sessionId, playerId, npcId } = checked.value;
   let { scene } = checked.value;
+  // (the night walker's case: case.js)
+  const theCase = readCase(body.scene);
+  if (theCase === null) return badRequest(env, path, 'bad scene', body);
 
   const npc = await loadNpc(env, sessionId, npcId);
   if (!npc) return json({ error: 'npc_not_found' }, 404);
@@ -212,10 +217,14 @@ export async function handleThink(env, body, path, ctx) {
     ? feudOf({ rows: memoryRows, self: npcId, dead, past: gathering && !past.includes(gathering) ? [gathering, ...past] : past, living, now: feudNow })
     : NO_FEUD;
   const nameOf = namer({ playerId, names });
-  // A villager stands before the thing only for a killing: the words for it, and the lines for the one who is judged.
+  // (one the player accused of being the night walker: its own words. Asked for only when a thing over a villager is in question)
+  const accusations = [lastThing, gathering].some((g) => g && g.kind === 'thing' && Object.hasOwn(names, g.about)) ? await accusationsFor(env, sessionId) : [];
+  // Otherwise a villager stands before the thing only for a killing: the words for it, and the lines for the one who is judged.
   const thingLines = (g, there) => {
     if (!g) return [];
     if (g.kind !== 'thing' || !Object.hasOwn(names, g.about)) return gatherLines(g, { who: nameOf(g.about), there, today: scene.gameDay });
+    const accusation = accusations.find((a) => a.id === g.id);
+    if (accusation) return accusationLines(accusation, g, { npcId, nameOf, there, today: scene.gameDay });
     const victim = toJudge && toJudge.killer === g.about ? nameOf(toJudge.victim) : '';
     if (g.about === npcId) return accusedLines(g, { there, victim, verdictFresh: scene.gameDay - g.gameDay <= GATHER.told });
     return gatherLines(g, { who: nameOf(g.about), there, today: scene.gameDay, why: victim ? `for the killing of ${victim}` : 'for a killing' });
@@ -268,6 +277,7 @@ export async function handleThink(env, body, path, ctx) {
           }),
           ...thingLines(lastThing, false),
           ...thingLines(gathering, scene.gathering),
+          ...caseThought(theCase),
           ...feudLines(feud, { here: [...scene.people, ...(scene.sees || [])], nameOf, past }),
           ...errandLines(errandRows[0] ? { asker: errandRows[0].asker, steps: readKept(errandRows[0].steps) } : null, namer({ playerId, names })),
         ],

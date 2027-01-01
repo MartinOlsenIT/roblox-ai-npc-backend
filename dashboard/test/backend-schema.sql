@@ -430,3 +430,24 @@ CREATE TABLE IF NOT EXISTS deaths (
   created_at  INTEGER NOT NULL,
   PRIMARY KEY (session_id, npc_id)
 );
+
+-- The night walker's case (case.js): the player, a mortal, named a villager
+-- before the thing as the one who drinks blood at night. The game judges; this
+-- is what was said, how it went, and what was done with the one who was judged.
+-- truth: 1 when it really was them (the game's word; no villager is told it
+-- unless it showed before all eyes).
+CREATE TABLE IF NOT EXISTS accusations (
+  session_id    TEXT NOT NULL,
+  gathering_id  INTEGER NOT NULL,
+  accused       TEXT NOT NULL,
+  accuser       TEXT NOT NULL,
+  proofs        TEXT NOT NULL,             -- JSON list, the game's own sentences
+  verdict       TEXT NOT NULL DEFAULT '',  -- as in gatherings
+  truth         INTEGER NOT NULL DEFAULT 0,
+  ending        TEXT NOT NULL DEFAULT '',  -- 'staked', 'banished' or 'spared'
+  against       INTEGER NOT NULL DEFAULT 0,
+  stood_for     INTEGER NOT NULL DEFAULT 0,
+  game_day      INTEGER NOT NULL,
+  created_at    INTEGER NOT NULL,
+  PRIMARY KEY (session_id, gathering_id)
+);

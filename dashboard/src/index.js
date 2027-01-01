@@ -439,13 +439,22 @@ function coreList(coreText) {
   return html`<dl class="core">${entries.map(([key, value]) => html`<dt>${key}</dt><dd>${typeof value === 'object' ? JSON.stringify(value) : value}</dd>`)}</dl>`;
 }
 
+const CASE_ENDINGS = { staked: 'påla gjennom hjartet', banished: 'driven ut av dalen', spared: 'spart' };
+// (the game's own sentences, as JSON in accusations.proofs)
+function proofList(text) {
+  try {
+    const list = JSON.parse(text);
+    return Array.isArray(list) ? list.filter((p) => typeof p === 'string') : [];
+  } catch { return []; }
+}
+
 async function sessionPage(env, sessionId) {
   const session = await env.DB.prepare('SELECT id, player_id, created_at, last_seen, ended_at FROM sessions WHERE id = ?').bind(sessionId).first();
   if (!session) return page('Ikkje funne', html`<h1>Fann ikkje denne spelar-verda</h1><p><a href="/">Tilbake</a></p>`, { status: 404 });
 
   // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
   const none = () => ({ results: [] });
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards, storyErrands, villageRows, deaths] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards, storyErrands, villageRows, deaths, accusations] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -476,6 +485,7 @@ async function sessionPage(env, sessionId) {
       `SELECT npc_id, name, game_day, how, killer, thing, age, kind, forgot, mourners, heirs, created_at FROM deaths
        WHERE session_id = ? ORDER BY game_day DESC, created_at DESC LIMIT 200`,
     ).bind(sessionId).all().catch(none),
+    env.DB.prepare('SELECT accused, accuser, proofs, verdict, truth, ending, against, stood_for, game_day FROM accusations WHERE session_id = ? ORDER BY gathering_id DESC LIMIT 20').bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
   const works = villagePart(villageRows.results, 'works', 'works');
@@ -630,6 +640,21 @@ async function sessionPage(env, sessionId) {
         <td>${g.state === 'called' ? html`<span class="tag game">kalla saman</span>` : g.present > 0 ? html`<span class="tag">halden</span>` : html`<span class="dim">ikkje halden</span>`}</td>
         <td>${g.verdict ? html`<span class="tag">${VERDICT_WORDS[g.verdict] || g.verdict}</span>` : ''}</td>
         <td>${g.present}</td>
+      </tr>`)}
+    </table>` : ''}
+    ${accusations.results.length > 0 ? html`<h2>Nattgangaren: skuldingar på tinget (${accusations.results.length})</h2>
+    <p class="dim">Spelaren har spurt ut bygda og skulda nokon for å drikke blod om natta. Spelet avgjer dommen frå prova, slekt, vener, uvener og tillit. Bygdefolket får berre vite sanninga når ho viste seg for alle.</p>
+    <table>
+      <tr><th>Dag</th><th>Skulda</th><th>Prov</th><th>Mot</th><th>For</th><th>Dom</th><th>Var det rett?</th><th>Kva hende så</th></tr>
+      ${accusations.results.map((a) => html`<tr>
+        <td>${a.game_day}</td>
+        <td>${whoIs(a.accused)}</td>
+        <td class="text">${proofList(a.proofs).map((p) => html`<div>${p}</div>`)}</td>
+        <td>${a.against}</td>
+        <td>${a.stood_for}</td>
+        <td>${a.verdict ? html`<span class="tag">${VERDICT_WORDS[a.verdict] || a.verdict}</span>` : html`<span class="dim">ikkje dømd</span>`}</td>
+        <td>${!a.verdict ? '' : a.truth ? html`<span class="tag vampire">ja, vampyr</span>` : html`<span class="tag mortal">nei, uskuldig</span>`}</td>
+        <td>${CASE_ENDINGS[a.ending] || ''}</td>
       </tr>`)}
     </table>` : ''}
     ${voices.length > 0 ? html`<h2>Gudens røyst og draumar (${voices.length})</h2>

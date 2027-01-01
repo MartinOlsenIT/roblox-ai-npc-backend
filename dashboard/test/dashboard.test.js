@@ -90,6 +90,7 @@ before(async () => {
     db.prepare('INSERT INTO beliefs (session_id, npc_id, about, belief, mood, game_day, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind('s_1234567890', 'villager_Lucia', 'self', 'I am braver than I thought.', 'happy', 3, now),
     db.prepare("INSERT INTO gatherings (session_id, kind, about, game_day, state, verdict, present, created_at) VALUES ('s_1234567890', 'thing', '1234567890', 3, 'over', 'outlawed', 4, ?)").bind(now),
+    db.prepare("INSERT INTO accusations (session_id, gathering_id, accused, accuser, proofs, verdict, truth, ending, against, stood_for, game_day, created_at) VALUES ('s_1234567890', 1, 'villager_Aud', '1234567890', '[\"Somebody <b>tall</b> walked north.\"]', 'outlawed', 1, 'banished', 7, 2, 3, ?)").bind(now),
     db.prepare("INSERT INTO gatherings (session_id, kind, about, game_day, state, verdict, present, created_at) VALUES ('s_1234567890', 'burial', 'villager_Aud', 3, 'called', '', 0, ?)").bind(now),
     // What the village has built and who was born in it (the backend's village.js).
     db.prepare("INSERT INTO village (session_id, part, game_day, state, updated_at) VALUES ('s_1234567890', 'works', 9, ?, ?)").bind(JSON.stringify({ day: 9, works: [
@@ -379,6 +380,11 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(body, /The newcomer struck Aud, and I will not forget it &lt;script&gt;/);
   assert.match(body, /seg sjølv/);
   assert.match(body, /Samlingar \(2\)/);
+  // The night walker's case: who was accused on what proofs, and whether it was right.
+  assert.match(body, /Nattgangaren: skuldingar på tinget \(1\)/);
+  assert.match(body, /<div>Somebody &lt;b&gt;tall&lt;\/b&gt; walked north\.<\/div>/);
+  assert.match(body, /ja, vampyr/);
+  assert.match(body, /driven ut av dalen/);
   assert.match(body, /<td>ting<\/td>\s*<td>spelaren<\/td>/);
   assert.match(body, /fredlaus/);
   assert.match(body, /gravferd/);

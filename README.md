@@ -495,6 +495,27 @@ the answer holds the verdict, reckoned from what each one who stood there rememb
 than for), or `cleared`. Everyone who was there keeps a memory of it, the rest hear it as news, and for some
 days every villager knows the verdict. A gathering the game never holds is dropped after a day. No call to Claude.
 
+## The night walker's case
+
+A mortal player can find out who in the village drinks blood at night (`src/case.js`, `src/case-routes.js`). The
+game owns all of it: who it is, who saw what, what a proof is worth and how each one at the thing stands. The AI
+only speaks.
+
+- **Talk.** While a case is open the game sends `scene.case: { about, knows: [{ key, tip, hold }], secret, press }`
+  with `/npc/message`, in its own fixed sentences. `hold` (`afraid`, `ashamed`, `trust`) is something they keep
+  back and only hint at; `secret` is the hidden one, who lies. The answer's `told` is the key of the one thing
+  they said just now, or null, and only then does the game write it in the player's book. `/npc/think` takes the
+  same field, and tells only the hidden one anything.
+- **`POST /world/accuse`** `{ sessionId, playerId, gameDay, accused, proofs }` calls a thing over that villager and
+  answers `{ id }`, or 409 `busy` while another gathering is open. Proofs are at most three of the game's sentences.
+- **`POST /world/judged`** `{ ..., id, verdict, truth, stances: { npcId: 'against' | 'for' | 'none' } }`: the game's
+  verdict. Everyone who stood there, and the accused, keeps a memory of it, and it becomes news. `truth` is only
+  told to villagers when the verdict was `outlawed` too: then it showed before all eyes.
+- **`POST /world/sentence`** `{ ..., id, ending: 'staked' | 'banished' | 'spared', pardon: [npcId] }`: what was done,
+  and who was outlawed wrongly before and is inside the law again.
+
+The table `accusations` keeps it for the owner's page. No call to Claude in any of the three.
+
 ## How memory works
 
 | Layer | Where | Lasts |

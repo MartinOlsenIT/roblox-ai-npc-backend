@@ -44,6 +44,8 @@ import { farLines, FARS } from './voices.js';
 import { handleVoice } from './voice-routes.js';
 import { readOwn, ownLines, masterOf } from './own.js';
 import { whimOf, whimLines } from './whims.js';
+import { readCase, caseLines, toldOf } from './case.js';
+import { handleAccuse, handleJudged, handleSentence } from './case-routes.js';
 import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine, regardUpsert, boundLines } from './errands.js';
 import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
 import { NIGHT_LIMITS, pickBeliefs, beliefLines, toBelief } from './nights.js';
@@ -129,6 +131,9 @@ const GAME_ROUTES = {
   '/npc/raised': handleRaised, // (deaths.js: a god called back one whose death was still held)
   '/god/voice': handleVoice, // (voices.js: a god speaks inside one head or many, or in a dream)
   '/world/gathering': handleGathering,
+  '/world/accuse': handleAccuse, // (case-routes.js: the player names one before the thing; the game judges)
+  '/world/judged': handleJudged,
+  '/world/sentence': handleSentence,
   '/world/book': handleBook,
   '/world/telling': handleTelling,
   '/story/errand': handleStoryErrand,
@@ -246,6 +251,10 @@ async function handleMessage(env, body, path) {
   const own = readOwn(body.scene, loreOf(sessionId));
   if (!own) return badRequest(env, path, 'bad scene', body);
   const lord = Boolean(own.under) && aboutId === own.under;
+  // What they know of the night walker's case, or hide of it (case.js). Nobody else than the player asks about it.
+  const asked = readCase(body.scene);
+  if (asked === null) return badRequest(env, path, 'bad scene', body);
+  const theCase = doing.plan && !doing.bound && aboutId === playerId ? asked : undefined;
 
   const npc = await loadNpc(env, sessionId, npcId);
   if (!npc) return json({ error: 'npc_not_found' }, 404);
@@ -333,7 +342,7 @@ async function handleMessage(env, body, path) {
         made: madeOf(JSON.parse(npc.core)),
         names,
         plan: doing.plan ? planLines({ scene: planScene, playerId, who: aboutId, folk }) : null,
-        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound), ...whim, ...ownLines(own, { nameOf: namer({ playerId, names }), lord, talk: doing.plan, whoId: aboutId === playerId ? NEWCOMER : aboutId }), ...farLines(FARS.includes(body.scene.far) ? body.scene.far : '')],
+        did: [...(trusts && regardRow ? [regardLine(regardRow.level)] : []), ...didLines(did, aboutId, namer({ playerId, names })), ...boundLines(doing.bound), ...whim, ...ownLines(own, { nameOf: namer({ playerId, names }), lord, talk: doing.plan, whoId: aboutId === playerId ? NEWCOMER : aboutId }), ...farLines(FARS.includes(body.scene.far) ? body.scene.far : ''), ...caseLines(theCase)],
         beliefs: [
           ...beliefLines(
             pickBeliefs(beliefRows.results.map(toBelief), { nearIds: [aboutId], limit: NIGHT_LIMITS.inATalk }),
@@ -399,7 +408,9 @@ async function handleMessage(env, body, path) {
   ]);
   if (!doing.plan) return json(reply);
   // (regard: how the line left them, for the game to show; trust: where it stands now, 0 to 10)
-  const felt = trusts ? { regard, trust: trust.level, moved: trust.changed } : {};
+  // (told: which one of the things they know of the case was said just now: the game writes it in the player's book)
+  const told = theCase && reply.action !== 'refuse' && reply.say ? { told: toldOf(input, theCase) } : {};
+  const felt = { ...(trusts ? { regard, trust: trust.level, moved: trust.changed } : {}), ...told };
   if (then.length === 0) return json({ say: reply.say, action: reply.action, target: null, then: [], errandId: null, ...felt });
 
   // The plan is kept as an errand until the game says how it went. A new plan takes the place of the old one,
