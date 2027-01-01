@@ -11,8 +11,8 @@
 //
 // A game that can do this says so (scene.plan). An older game gets the old answer and the old tool.
 
-import { validateId, isInt, isPlainObject, speechOnly, noTags, isGuest, presenceOf, SAFETY_MESSAGE } from './lib.js';
-import { STEPS, TALK_STEPS, ACTS, PASTIMES, NEWCOMER, MIND_LIMITS, cleanSteps, withPastime } from './minds.js';
+import { validateId, isInt, isPlainObject, speechOnly, noTags, isGuest, isGod, presenceOf, SAFETY_MESSAGE } from './lib.js';
+import { STEPS, TALK_STEPS, ACTS, PASTIMES, PAIRED, NEWCOMER, MIND_LIMITS, cleanSteps, withPastime } from './minds.js';
 import { OWN_STEPS, NOTHING, ownStepWords } from './own.js';
 
 export const ERRAND = {
@@ -106,6 +106,7 @@ export function npcReplyTool() {
             'colder: they lost some (rudeness, a lie you caught, a thing asked that shames you). afraid: they frightened you. angry: they wronged you. Fine words alone earn nothing.',
         },
         pastime: { type: 'string', enum: ['none', ...PASTIMES], description: 'What you do right now for the fun of it, because they asked for it or because you want to, only when you are told that you can. Otherwise none.' },
+        pastime_with: text('For wrestle and prank: the id of the one you do it with, the one you speak with or one who stands close by. Otherwise "nobody".'),
         pastime_words: text('What you sing, tell, boast or call out as you do it, under 140 characters: for a song two lines of the song itself, made up by you. "" when pastime is none.'),
         then: {
           type: 'array',
@@ -138,7 +139,7 @@ export function npcReplyTool() {
           },
         },
       },
-      required: ['say', 'action', 'regard', 'pastime', 'pastime_words', 'then'],
+      required: ['say', 'action', 'regard', 'pastime', 'pastime_with', 'pastime_words', 'then'],
       additionalProperties: false,
     },
   };
@@ -170,9 +171,11 @@ export function planLines({ scene, playerId, who, folk = [] }) {
       'What would shame you, endanger you, cost you dear or harm another you weigh against who is asking and what you hold them to be. Nobody talks you into what you would never do.',
     '- If you refuse, the action is "refuse" and "then" is empty, unless you walk away from them (go_home, work, flee) or answer with your hands.',
     '- Most answers in a talk need no step at all: then "then" is empty and you stand and talk on.',
-    ...(scene.pastimes && !scene.bound ? ['- You can also sing, dance, tell a tale, boast, wrestle with them for sport or play a harmless trick on them: that goes in "pastime" (sing, dance, tale, boast, wrestle or prank), ' +
+    ...(scene.pastimes && !scene.bound ? ['- You can also sing, dance, tell a tale, boast, wrestle for sport or play a harmless trick on somebody: that goes in "pastime" (sing, dance, tale, boast, wrestle or prank), ' +
       'and "pastime_words" is what you sing or call out as you do it. When they ask you for a song, a dance, a tale or a bout and you do not refuse, "pastime" is that in the same answer: ' +
-      'to say "here is a little one" with "pastime" none is to stand there mute.'] : []),
+      'to say "here is a little one" with "pastime" none is to stand there mute. ' +
+      'You wrestle or tease the one you speak with, or one of those standing close by, whoever it is about: "pastime_with" is the id of that one. ' +
+      `Somebody who is not close by you cannot wrestle now, and then you say so.${isGod(who) ? ' Nobody wrestles the god you speak with.' : ''}`] : []),
     ...(scene.bound ? ['- Held as your mind is: if they tell you to kill somebody, the step is "kill" with that villager in "with" (one of the villagers listed here). ' +
       'If they tell you to hurt somebody without killing, it is "attack". Whatever else they tell you, you choose the step that does it.'] : []),
     ...(scene.cries && !scene.bound ? ['- You can cry out for help (the step "cry_out"): everybody within hearing hears it and those who dare come running. ' +
@@ -186,9 +189,10 @@ export function sanitizeTalk(input, { scene, playerId, who, listeners, known, ow
   if (!isPlainObject(input)) return empty;
   const action = REPLY_ACTIONS.includes(input.action) ? input.action : 'none';
   if (action === 'safety_break') return { ...empty, say: SAFETY_MESSAGE, action };
-  // (a pastime is done with the one spoken with; one who refuses does not sing all the same)
+  // (a bout or a trick is with the one they name, who must stand close by, or else with the one spoken with. One who refuses does not sing all the same)
   const fun = scene.pastimes && !scene.bound && action !== 'refuse';
-  const then = cleanSteps(fun ? withPastime({ ...input, pastime_with: who }) : input.then, {
+  const named = PAIRED.includes(input.pastime) && typeof input.pastime_with === 'string' && !['', 'nobody'].includes(input.pastime_with) ? input.pastime_with : who;
+  const then = cleanSteps(fun ? withPastime({ ...input, pastime_with: named }) : input.then, {
     scene: { ...scene, sees: [], people: scene.people.includes(who) ? scene.people : [...scene.people, who] },
     playerId, listeners, known, talk: { who }, own, lord,
   });

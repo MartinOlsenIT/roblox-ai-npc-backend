@@ -35,7 +35,7 @@ export const ACTS = ['insult', 'mock', 'shove', 'threaten', 'spit_on', 'throw_at
 // What they do for the fun of it (the same step, "act"), for a game that can show it (scene.pastimes). Those with a second
 // one in them need somebody close by who is not a god; the others are done for whoever stands there, or for nobody.
 export const PASTIMES = ['sing', 'dance', 'tale', 'boast', 'wrestle', 'prank'];
-const PAIRED = ['wrestle', 'prank'];
+export const PAIRED = ['wrestle', 'prank'];
 // Asked for as an entry among the steps, a small model talked about the song and left the step out. So each answer has a
 // question of its own for it, "pastime", that is always answered ("none" most times): here it is turned into the step.
 // close: who is close by, for a bout with nobody named. Returns the steps with the pastime first.

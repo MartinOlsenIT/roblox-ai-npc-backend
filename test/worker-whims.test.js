@@ -114,6 +114,18 @@ test('asked for a song in a talk, they sing', () => {
   assert.deepEqual(asked({}), [['act', 'sing', '7', 'Hey ho, the river!']]);
   assert.deepEqual(asked({ pastime: 'wrestle' }), [['act', 'wrestle', '7', 'Hey ho, the river!']]);
   assert.deepEqual(asked({ pastime: 'none' }), []);
+  // (told to wrestle somebody else, seen in the game: the bout was always with the one who spoke, and with a god there is none)
+  const bout = (whom, who = '7') => sanitizeTalk({ say: 'Come on, then!', action: 'none', regard: 'same', pastime: 'wrestle', pastime_with: whom, pastime_words: 'Hold still!', then: [] },
+    { scene: { ...plan, people: [id('Ketil')] }, playerId: '7', who, listeners: [id('Ketil')], known: [id('Ketil'), id('Leif')] }).then.map((s) => [s.deed, s.with]);
+  for (const who of ['7', 'thor']) {
+    for (const whom of ['Ketil', id('Ketil')]) assert.deepEqual(bout(whom, who), [['wrestle', id('Ketil')]], `${whom} for ${who}`);
+    assert.deepEqual(bout(id('Leif'), who), [], 'not one who is far off');
+  }
+  assert.deepEqual(bout('nobody'), [['wrestle', '7']]);
+  assert.deepEqual(bout('nobody', 'thor'), []);
+  assert.deepEqual(asked({ pastime_with: id('Ketil') }), [['act', 'sing', '7', 'Hey ho, the river!']]);
+  const told = (who) => planLines({ scene: plan, playerId: '7', who }).join(' ');
+  assert.ok(told('thor').includes('Nobody wrestles the god') && !told('7').includes('Nobody wrestles the god'));
   assert.deepEqual(asked({ action: 'refuse' }), []);
   assert.deepEqual(asked({}, { ...plan, pastimes: false }), []);
   assert.deepEqual(asked({}, { ...plan, bound: 'god' }), []);
