@@ -66,7 +66,7 @@ export function caseLines(c) {
   lines.push('You know no more of it than stands here. Never make up a sign, a time, a place or a name: asked for more, you say that you do not know. Only speak of it if they ask, or if it weighs on you.');
   if (free.length) {
     lines.push(
-      `If they ask about it, you tell ONE of those marked with [ ] in this answer, whole and in your own words, and "told" is its key (${free.map((k) => k.key).join(' or ')}). If you told none of them, "told" is "${TOLD_NONE}".` +
+      `If they ask about it, you tell ONE of those marked with [ ] in this answer, whole, in your own words and with no detail added to it, and "told" is its key (${free.map((k) => k.key).join(' or ')}). If you told none of them, "told" is "${TOLD_NONE}".` +
       (c.press ? ' You have put them off long enough: if they ask, you say it now.' : ''),
     );
   } else {

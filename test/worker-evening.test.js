@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { workerModules } from '../support/worker-modules.js';
 import {
-  eveningForm, gatherDeeds, subjectOf, sanitizeEvening, pickTopic, sanitizeOverheard, tieOf, raisersOf, firstLine, sanitizeStone, plainWords,
+  eveningForm, gatherDeeds, subjectOf, sanitizeEvening, pickTopic, sanitizeOverheard, tieOf, raisersOf, firstLine, sanitizeStone, plainWords, endWhole,
 } from '../src/evening.js';
 import { DEATH } from '../src/deaths.js';
 
@@ -155,6 +155,13 @@ test('two at once do not both pay for the same evening', async () => {
   assert.ok(both.some((r) => r.status === 200));
 });
 
+test('what is too long ends where a sentence or a clause ends', () => {
+  assert.equal(endWhole('Short and whole.', 40), 'Short and whole.');
+  assert.equal(endWhole('They seized the beast by the scruff. Then it ran off into the night, howling.', 50), 'They seized the beast by the scruff.');
+  assert.equal(endWhole('They seized the beast by the scruff, and it ran off into the night howling', 50), 'They seized the beast by the scruff.');
+  assert.equal(endWhole('one two three four five six seven', 20), 'one two three...');
+});
+
 test('whom two whisper about', () => {
   const m = (about, importance, gameDay) => ({ id: 1, about, importance, gameDay, mood: 'calm', note: '' });
   const base = { a: 'a', b: 'b', today: 10 };
@@ -176,6 +183,8 @@ test('two whisper about what they saw, and it becomes gossip like any other', as
   assert.deepEqual(r.body.lines.map((l) => l.who), [id('Ragna'), id('Stein'), id('Ragna'), id('Stein')]);
   assert.equal(r.body.hush, TALK.hush);
   assert.match(prompt(), /You talk about the newcomer/);
+  // (the last thing asked: no clue that nobody saw)
+  assert.match(prompt().split('\n').at(-1), /^Somebody may be listening.*Never add a sign that is not listed/);
   assert.doesNotMatch(JSON.stringify(calls), /4242/);
   assert.equal((await post('/npc/told', { ...me, tellId: r.body.id, gameDay: 12, caught: '4242' })).body.heard, true);
   const gossip = await rows("SELECT npc_id, note FROM memories WHERE source = 'gossip'");
