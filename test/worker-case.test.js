@@ -102,9 +102,9 @@ test('a witness is told what they know, and the answer says which of it was said
   assert.ok(p.indexOf('WHAT HAS HAPPENED HERE') < p.indexOf('<player_said>') && p.indexOf('WHAT HAS HAPPENED HERE') > p.indexOf('</memories>'));
   // what they held back does not count, whatever the AI says, and neither does one who refuses
   answer.npc_reply = { ...TALK, told: 'face' };
-  assert.equal((await say({ case: { about: ABOUT, knows: KNOWS } })).body.told, null);
+  assert.equal((await say({ case: { about: ABOUT, knows: KNOWS } })).body.told, 'none');
   answer.npc_reply = { ...TALK, action: 'refuse', told: 'steps' };
-  assert.equal((await say({ case: { about: ABOUT, knows: KNOWS } })).body.told, undefined);
+  assert.equal((await say({ case: { about: ABOUT, knows: KNOWS } })).body.told, 'none');
 });
 
 test('no case: not a word of it, and the answer is as before', async () => {

@@ -44,7 +44,7 @@ import { farLines, FARS } from './voices.js';
 import { handleVoice } from './voice-routes.js';
 import { readOwn, ownLines, masterOf } from './own.js';
 import { whimOf, whimLines } from './whims.js';
-import { readCase, caseLines, toldOf } from './case.js';
+import { readCase, caseLines, toldOf, TOLD_NONE } from './case.js';
 import { handleAccuse, handleJudged, handleSentence } from './case-routes.js';
 import { readPlanScene, planLines, sanitizeTalk, planWords, keptSteps, oldAction, movedRegard, regardLine, regardUpsert, boundLines } from './errands.js';
 import { readDid, didLines, withDid, saidWithDid } from './deeds.js';
@@ -409,7 +409,7 @@ async function handleMessage(env, body, path) {
   if (!doing.plan) return json(reply);
   // (regard: how the line left them, for the game to show; trust: where it stands now, 0 to 10)
   // (told: which one of the things they know of the case was said just now: the game writes it in the player's book)
-  const told = theCase && reply.action !== 'refuse' && reply.say ? { told: toldOf(input, theCase) } : {};
+  const told = theCase ? { told: (reply.action !== 'refuse' && reply.say && toldOf(input, theCase)) || TOLD_NONE } : {};
   const felt = { ...(trusts ? { regard, trust: trust.level, moved: trust.changed } : {}), ...told };
   if (then.length === 0) return json({ say: reply.say, action: reply.action, target: null, then: [], errandId: null, ...felt });
 

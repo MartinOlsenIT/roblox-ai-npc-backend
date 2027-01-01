@@ -504,7 +504,7 @@ only speaks.
 - **Talk.** While a case is open the game sends `scene.case: { about, knows: [{ key, tip, hold }], secret, press }`
   with `/npc/message`, in its own fixed sentences. `hold` (`afraid`, `ashamed`, `trust`) is something they keep
   back and only hint at; `secret` is the hidden one, who lies. The answer's `told` is the key of the one thing
-  they said just now, or null, and only then does the game write it in the player's book. `/npc/think` takes the
+  they said just now, or `none`, and only then does the game write it in the player's book. `/npc/think` takes the
   same field, and tells only the hidden one anything.
 - **`POST /world/accuse`** `{ sessionId, playerId, gameDay, accused, proofs }` calls a thing over that villager and
   answers `{ id }`, or 409 `busy` while another gathering is open. Proofs are at most three of the game's sentences.
