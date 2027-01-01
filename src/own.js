@@ -192,6 +192,16 @@ export function ownLines(own, { nameOf, lord = false, talk = false, whoId = '' }
   return lines;
 }
 
+// Foes are in sight and they may go at them: the last thing they are told, for among the rest of it a small model never saw it.
+export function foesNowLines(own) {
+  if (!(own.foes > 0) || !own.will.some((w) => w === 'strike' || w === 'power')) return [];
+  const powers = own.will.includes('power') ? own.powers.filter((p) => p.on === 'foe' && (!own.free || own.free.includes(p.id))).map((p) => p.id) : [];
+  const ways = [own.will.includes('strike') ? '"strike"' : '', powers.length ? `"power" (${powers.join(', ')})` : ''].filter(Boolean);
+  if (!ways.length) return [];
+  return [`FOES ARE IN SIGHT, here and now (${own.foes}), and that comes before whims and plans. You are no mortal who hides behind a door: you have the strength to end this, and nobody has to bid you. ` +
+    `Unless your own temper truly holds you back, your first step is ${ways.join(' or ')}, with "${FOES}", and "say" is what you call out as you go at them.`];
+}
+
 // One of the steps of their own will, in a thought, made safe, or null. partner: the real id in "with". people: whom they can name.
 export function willStep(raw, { own, known, at, partner, say, about }) {
   if (!own.will.includes(raw.do)) return null;

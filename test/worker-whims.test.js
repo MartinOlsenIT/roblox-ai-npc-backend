@@ -82,6 +82,13 @@ test('villagers sing, dance and wrestle when the game can show it', () => {
   for (const who of ['Ketil', id('Ketil'), 'nobody', '']) assert.deepEqual(fun({ pastime: 'wrestle', pastime_with: who, pastime_words: dare, steps: [talk] }), [['act', 'wrestle', id('Ketil'), dare]], who);
   assert.deepEqual(fun({ pastime: 'wrestle', pastime_with: id('Leif'), pastime_words: dare, steps: [talk] }), [['stroll', null, null, '']]);
   assert.deepEqual(fun({ pastime: 'none', pastime_with: 'nobody', pastime_words: '', steps: [{ ...talk, with: 'ketil' }] }), [['talk_to', null, id('Ketil'), dare]]);
+  // (one who wrestles somebody does not go over to dare them to it afterwards)
+  assert.deepEqual(fun({ pastime: 'wrestle', pastime_with: id('Ketil'), pastime_words: 'Hold still!', steps: [talk] }), [['act', 'wrestle', id('Ketil'), 'Hold still!']]);
+  // (a song may be longer than a remark, and it never breaks off in the middle of a line)
+  const song = 'Water in the well is cold and deep, the watch at the gate must not fall asleep; night comes creeping, the bell rings three, stranger, tell me what you have to see.';
+  assert.equal(fun({ pastime: 'sing', pastime_words: song })[0][3], song);
+  const long = fun({ pastime: 'sing', pastime_words: `${song} ${song}` })[0][3];
+  assert.ok(long.length > song.length && long.length <= 240 && /[a-z][.!?]$/.test(long) && !long.endsWith('...'), long);
   // (an older game cannot show it)
   assert.deepEqual(fun({ pastime: 'sing', pastime_with: 'nobody', pastime_words: 'Hey ho!', steps: [talk] }, thinkScene({}).value.scene), [['talk_to', null, id('Ketil'), dare]]);
   // The mood is the last thing they are told before they answer.

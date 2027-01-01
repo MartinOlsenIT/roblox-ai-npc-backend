@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { workerModules } from '../support/worker-modules.js';
-import { readOwn, ownLines, ownStep, NOTHING, FOES } from '../src/own.js';
+import { readOwn, ownLines, ownStep, foesNowLines, NOTHING, FOES } from '../src/own.js';
 import { SKY_NAME } from '../src/lore.js';
 
 const SECRET = 'test-game-secret';
@@ -228,4 +228,13 @@ test('of their own will they come to their lord, use a power or go at a foe, whe
   assert.deepEqual(r.body.steps.map((s) => s.do), ['stroll']);
   r = await think(undefined, {}, PLAIN);
   assert.deepEqual(r.body.steps.map((s) => s.do), ['stroll']);
+});
+
+test('with foes in sight the last thing a god of the court is told is to go at them', () => {
+  const own = (more) => ({ under: 'sky', as: 'god', title: 'the Wind of Heaven', order: null, free: null, rivals: [], foes: 2, will: ['seek_lord', 'power', 'strike'],
+    powers: [{ id: 'gust', name: '', does: 'throws them back', on: 'foe' }, { id: 'calm', name: '', does: 'calms somebody', on: 'living' }], ...more });
+  const said = foesNowLines(own({}));
+  assert.ok(said.length === 1 && said[0].includes('"strike" or "power" (gust)') && !said[0].includes('calm'));
+  assert.ok(foesNowLines(own({ free: ['calm'] }))[0].includes('first step is "strike", with'));
+  for (const more of [{ foes: 0 }, { foes: null }, { will: ['seek_lord'] }, { will: ['power'], free: ['calm'] }]) assert.deepEqual(foesNowLines(own(more)), [], JSON.stringify(more));
 });

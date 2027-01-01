@@ -17,7 +17,7 @@ import { GODS } from './world.js';
 import { SKY_PRAYED, skyFaithLines, prayedName, loreOf } from './lore.js';
 import { deedOf, deedLine, deedShakes, ownWords, POWER_WORDS } from './deeds.js';
 import { VOICE, voiceLine } from './voices.js';
-import { OWN_STEPS, WILLS, NOTHING, masterOf, readOwn, ownLines, ownStep, willStep } from './own.js';
+import { OWN_STEPS, WILLS, NOTHING, masterOf, foesNowLines, readOwn, ownLines, ownStep, willStep } from './own.js';
 import { whimLines, moodLines } from './whims.js';
 
 // ---------------------------------------------------------------------------
@@ -46,8 +46,9 @@ export function withPastime(input, close = []) {
   const say = typeof input.pastime_words === 'string' ? input.pastime_words : '';
   const named = typeof input.pastime_with === 'string' && input.pastime_with !== '' ? input.pastime_with : 'nobody';
   const mate = PAIRED.includes(deed) && named === 'nobody' && close.length ? close[0] : named;
-  // (the same words are not said again in a step after it)
-  return [{ do: 'act', deed, with: mate, say }, ...steps.filter((s) => !(isPlainObject(s) && s.do === 'talk_to' && say !== '' && s.say === say))];
+  // (the same words are not said again in a step after it, and nobody wrestles somebody and then goes over to dare them to it)
+  const over = (s) => isPlainObject(s) && s.do === 'talk_to' && ((say !== '' && s.say === say) || (deed === 'wrestle' && s.with === mate));
+  return [{ do: 'act', deed, with: mate, say }, ...steps.filter((s) => !over(s))];
 }
 
 export const PRAYER_KINDS = [
@@ -172,6 +173,7 @@ const KIND_WORDS = {
 export const MIND_LIMITS = {
   thoughtMax: 140,
   spokenMax: 160,
+  verseMax: 240,           // a song or a tale (PASTIMES): the game takes up to 400
   quickMax: 80,            // a word in passing, what one says in a bump, what bursts out at a shock
   prayerMax: 200,
   stepsMax: 3,
@@ -489,6 +491,7 @@ export function buildThinkContent({ scene, playerId, people, names = {}, memorie
     ] : []),
     // (last, where it is not lost among the rest. One with a lord has greater things to do for fun, and something seen just now comes first)
     ...(scene.pastimes && !own.under && !scene.sights.some(isDeed) ? moodLines(mood, { grave }) : []),
+    ...foesNowLines(own),
     '',
     'Decide with the npc_think tool what you do for the next little while.',
   );
@@ -627,6 +630,15 @@ const spoken = (text, max = MIND_LIMITS.spokenMax) => cutAtWord(
   typeof text === 'string' ? text.replace(/\bvillager_/g, '').replace(/\bthe_newcomer\b/g, 'the newcomer') : '', max,
 );
 
+// What is sung or told is longer than a remark, and it ends where a line ends: a song that breaks off in the middle is no song.
+const wholeVerse = (text) => {
+  const all = spoken(text, 1000);
+  if (all.length <= MIND_LIMITS.verseMax) return all;
+  const head = all.slice(0, MIND_LIMITS.verseMax);
+  const end = Math.max(...['.', '!', '?', ';', ','].map((c) => head.lastIndexOf(c)));
+  return end > 40 ? head.slice(0, end + 1).replace(/[,;]$/, '.') : spoken(text);
+};
+
 // What somebody does because of a talk, beyond what one does of a day (errands.js says when).
 export const TALK_STEPS = ['follow', 'wait', 'lead', 'fetch', 'cry_out', 'kill'];
 
@@ -702,7 +714,7 @@ export function cleanSteps(rawSteps, { scene, playerId, listeners, known = liste
       if (scene.pastimes && PASTIMES.includes(raw.deed)) {
         // (for the fun of it: with somebody for the two that need one, else for whoever stands there)
         const mate = scene.people.includes(partner) && (listeners.includes(partner) || partner === playerId) ? partner : null;
-        if (mate || !PAIRED.includes(raw.deed)) steps.push({ do: 'act', at: null, with: mate, say, reply: '', about: null, deed: raw.deed });
+        if (mate || !PAIRED.includes(raw.deed)) steps.push({ do: 'act', at: null, with: mate, say: wholeVerse(raw.say), reply: '', about: null, deed: raw.deed });
         else dropped(raw);
         continue;
       }
