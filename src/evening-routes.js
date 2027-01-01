@@ -4,7 +4,7 @@ import { namer } from './lib.js';
 import { json, badRequest, toMemory, takeAllowance, askCharacter, spendThisMonth, loadNpc, WHILE_HERE } from './common.js';
 import { ownWorld } from './world-routes.js';
 import { budgetPace, cutAtWord, gossipWeight } from './minds.js';
-import { causeWords, HELD } from './deaths.js';
+import { causeWords } from './deaths.js';
 import {
   EVENING, OVERHEARD, STONE,
   validateEveningRequest, validateHeldRequest, validateOverheardRequest, validateStoneRequest, validateStonesRequest,
@@ -232,8 +232,9 @@ export async function handleOverheard(env, body, path) {
 const cooldown = (env) => (env.THINK_COOLDOWN_MS === '0' ? 0 : OVERHEARD.cooldownMs);
 
 // ---------------------------------------------------------------------------
-// POST /world/stone   { sessionId, playerId, gameDay, npcId }   the words on the stone over one who is dead for good.
-// One stone for each: asked again, the same comes back. 409 not_yet while a god can still call them back.
+// POST /world/stone   { sessionId, playerId, gameDay, npcId }   the words on the stone over one who is dead.
+// One stone for each: asked again, the same comes back. A god may still call them back for an hour: then the stone goes (handleRaised),
+// and those who raised it remember that they did.
 // ---------------------------------------------------------------------------
 
 export async function handleStone(env, body, path) {
@@ -262,7 +263,6 @@ export async function handleStone(env, body, path) {
   if (stood[0]) return json({ error: 'being_cut' }, 409);
   const death = deathRows[0];
   if (!death) return json({ error: 'not_dead' }, 404);
-  if (death.forgot === HELD) return json({ error: 'not_yet' }, 409);
 
   const name = death.name || (deadRows[0] && deadRows[0].name) || 'one of us';
   const raisers = raisersOf(mournRows.map((r) => ({ id: r.npc_id, name: r.name, note: r.note, kind: r.kind, core: r.core })));

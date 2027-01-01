@@ -488,10 +488,10 @@ alone, and its cost is written down under the purpose `evening` in `spend`. When
   answer is `{ lines: null }` and Claude is not asked. `hush` is said when the one they speak of comes near. `id` goes to
   `/npc/told`, which may carry `caught` (the id of whoever came upon them): both then remember that they may have been heard.
   It is made from all they remember, talks too, so it lives in `tellings` and goes when the session ends.
-- `POST /world/stone` with `{ sessionId, playerId, gameDay, npcId }` gives the runes over one who is dead for good:
+- `POST /world/stone` with `{ sessionId, playerId, gameDay, npcId }` gives the runes over one who is dead:
   `{ npcId, name, line, words, by, gameDay, again }`. `line` says who raised it after whom (their nearest kin, else the
-  village) in the backend's own words; `words` is cut by the AI, or a plain saying when it cannot be asked. `409 not_yet`
-  while a god can still call the dead one back. `POST /world/stones` with `{ sessionId, playerId }` gives those that stand.
+  village) in the backend's own words; `words` is cut by the AI, or a plain saying when it cannot be asked. Should
+  a god call the dead one back (`/npc/raised`), the stone is gone, and those who raised it remember it. `POST /world/stones` with `{ sessionId, playerId }` gives those that stand.
 
 All of it is AI text: the game shows it through Roblox's text filter, like any spoken line.
 

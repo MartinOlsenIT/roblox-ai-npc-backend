@@ -208,13 +208,11 @@ test('whose stone it is, and what stands first on it', () => {
   assert.ok(plainWords('fell').length > 5);
 });
 
-test('a stone is raised when nobody can call them back any more, once, by their nearest', async () => {
+test('a stone is raised over the dead, once, by their nearest', async () => {
   await remember('Stein', id('Ketil'), { note: 'Ketil pulled my boat ashore in the storm.', mood: 'grateful' });
   const kin = { kin: [{ id: id('Ragna'), tie: 'father' }], knew: [id('Stein')] };
   assert.equal((await stone('Ketil')).status, 404);
   await died('Ketil', { how: 'killed', by: '4242', with: 'axe', hold: true, ...kin });
-  assert.equal((await stone('Ketil')).body.error, 'not_yet');
-  await died('Ketil', { how: 'killed', by: '4242', with: 'axe', final: true, ...kin });
   const r = await stone('Ketil');
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.line, 'Ragna raised this stone after Ketil, a good father.');
@@ -232,6 +230,16 @@ test('a stone is raised when nobody can call them back any more, once, by their 
   assert.equal((await rows('SELECT * FROM stones')).length, 1);
   await register('Ketil');
   assert.equal((await rows('SELECT * FROM stones')).length, 0);
+});
+
+test('called back by a god, they have no stone, and those who raised it remember', async () => {
+  const kin = { kin: [{ id: id('Ragna'), tie: 'father' }], knew: [] };
+  await died('Ketil', { how: 'age', hold: true, ...kin });
+  assert.equal((await stone('Ketil')).status, 200);
+  const r = await post('/npc/raised', { ...me, npcId: id('Ketil'), gameDay: 12, by: 'thor', ...kin });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal((await rows('SELECT * FROM stones')).length, 0);
+  assert.equal((await rows("SELECT note FROM memories WHERE npc_id = ? AND note LIKE '%raised a stone%'", id('Ragna'))).length, 1);
 });
 
 test('when the AI cannot be asked there is a stone all the same', async () => {

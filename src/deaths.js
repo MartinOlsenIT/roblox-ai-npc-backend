@@ -374,6 +374,9 @@ export async function handleRaised(env, body, path) {
   statements.push(
     env.DB.prepare(`DELETE FROM gone WHERE session_id = ? AND npc_id = ? AND EXISTS (SELECT 1 FROM deaths WHERE session_id = ? AND npc_id = ? AND forgot = ${HELD})`)
       .bind(sessionId, npcId, sessionId, npcId),
+    // (the stone that was raised over them comes down: evening.js)
+    env.DB.prepare(`DELETE FROM stones WHERE session_id = ? AND npc_id = ? AND EXISTS (SELECT 1 FROM deaths WHERE session_id = ? AND npc_id = ? AND forgot = ${HELD})`)
+      .bind(sessionId, npcId, sessionId, npcId),
     env.DB.prepare(`DELETE FROM deaths WHERE session_id = ? AND npc_id = ? AND forgot = ${HELD}`).bind(sessionId, npcId),
   );
   const results = await env.DB.batch(statements);
