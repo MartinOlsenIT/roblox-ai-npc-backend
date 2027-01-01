@@ -19,7 +19,7 @@ import { json, badRequest, logSecurity } from './common.js';
 export const WORLD_TABLES = [
   'npcs', 'turns', 'memories', 'minds', 'tellings', 'prayers', 'prayer_counts', 'prayer_echoes', 'faith', 'talks',
   'happenings', 'story', 'places', 'gone', 'beliefs', 'nights', 'gatherings', 'pages', 'sagas', 'errands', 'regards',
-  'story_errands', 'story_errand_ends', 'kept', 'village', 'deaths', 'accusations',
+  'story_errands', 'story_errand_ends', 'kept', 'village', 'deaths', 'accusations', 'evenings', 'stones',
 ];
 
 // Tables with a session_id column that a forgotten save leaves as they are: the

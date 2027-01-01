@@ -75,6 +75,13 @@ before(async () => {
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind('2020-01-01', 'think', 9, 99000000),
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'night', 31, 900),
     db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'errand', 47, 900),
+    db.prepare('INSERT INTO spend (day, purpose, calls, micro_usd) VALUES (?, ?, ?, ?)').bind(today, 'evening', 53, 900),
+    db.prepare(`INSERT INTO evenings (session_id, game_day, npc_id, form, title, lines, calls, about, heard, created_at)
+      VALUES ('s_1234567890', 9, 'villager_Aud', 'deed', 'The Hand <script>alert(1)</script>', ?, ?, '1234567890', 6, ?)`)
+      .bind(JSON.stringify(['Hear me!', 'One came over the hill.']), JSON.stringify([{ who: 'villager_Lucia', after: 1, say: 'Louder! <script>' }]), now),
+    db.prepare(`INSERT INTO evenings (session_id, game_day, npc_id, created_at) VALUES ('s_1234567890', 10, 'villager_Aud', ?)`).bind(now),
+    db.prepare(`INSERT INTO stones (session_id, npc_id, name, line, words, game_day, created_at)
+      VALUES ('s_1234567890', 'villager_Tor', 'Tor', 'Aud raised this stone after Tor, a good son.', 'No sea feared <script>him.', 9, ?)`).bind(now),
     db.prepare('INSERT INTO db_use (day, kind, requests, rows_read, rows_written) VALUES (?, ?, ?, ?, ?)').bind(today, 'think', 1200, 336000, 12000),
     db.prepare('INSERT INTO db_use (day, kind, requests, rows_read, rows_written) VALUES (?, ?, ?, ?, ?)').bind(today, 'other', 300, 9000, 500),
     db.prepare('INSERT INTO db_use (day, kind, requests, rows_read, rows_written) VALUES (?, ?, ?, ?, ?)').bind('2020-01-01', 'think', 10, 99999999, 5),
@@ -404,6 +411,12 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(body, /Ærend AI-en har skrive til historia \(2\)/);
   assert.match(body, /<td>The tongs &lt;script&gt;<\/td>\s*<td class="text">Aud asks you to find them\.<\/td>\s*<td>leite, så snakke med nokon, så eit val<\/td>\s*<td>den vesle \(Haiku\)<\/td>\s*<td>\$0\.0007<\/td>\s*<td><span class="tag">fullført<\/span> <span class="dim">spelaren valde: «Tell &lt;him&gt;»<\/span><\/td>/);
   assert.match(body, /<td>den store \(Opus\)<\/td>\s*<td>\$0\.0280<\/td>\s*<td>avvist av spelet <span class="dim">\(step 1: no such place: &lt;script&gt;\)<\/span><\/td>/);
+  // The evenings by the fire: the finished one, with what was called out where it was called; and the stones over the dead.
+  assert.match(body, /Kveldane ved elden: det skalden har fortalt \(1\)/);
+  assert.match(body, /om det som har hendt <span class="dim">\(om spelaren\)<\/span>/);
+  assert.match(body, /Hear me!\n    Lucia[^\n]*: Louder! &lt;script&gt;\nOne came over the hill\./);
+  assert.match(body, /Runesteinane over dei døde \(1\)/);
+  assert.match(body, /Aud raised this stone after Tor, a good son\. No sea feared &lt;script&gt;him\./);
   // The telling at the end: the finished one, not one that was only begun.
   assert.match(body, /Soga til slutt: heile soga fortald til spelaren \(1\)/);
   assert.match(body, /The Saga of the Shut Door <span class="dim">\(dag 6, fortald av Aud\)<\/span>/);
@@ -416,6 +429,8 @@ test('session page shows lasting beliefs, what the village makes of the player, 
   assert.match(overview, /<th>Soga til slutt<\/th>/);
   assert.match(overview, /<th>Ærend til historia<\/th>/);
   assert.match(overview, /<td>47<\/td>/);
+  assert.match(overview, /<th>Kveldane \(skald, kviskring, steinar\)<\/th>/);
+  assert.match(overview, /<td>53<\/td>/);
   assert.match(overview, /<td>23<\/td>/);
 });
 

@@ -269,7 +269,7 @@ async function overview(env) {
     <h2>Kostnad per dag denne månaden</h2>
     ${days.size === 0 ? html`<p class="dim">Ingenting brukt enno denne månaden.</p>` : html`
     <table>
-      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>Natt (det dei kjem til å tru)</th><th>Kosta</th><th>Verdsboka</th><th>Kosta</th><th>Soga til slutt</th><th>Kosta</th><th>Ærend til historia</th><th>Kosta</th><th>Bygda (bygg og born)</th><th>Kosta</th><th>I alt</th></tr>
+      <tr><th>Dag</th><th>Tankar</th><th>Kosta</th><th>Svar i samtale</th><th>Kosta</th><th>Minne etter samtale</th><th>Kosta</th><th>Natt (det dei kjem til å tru)</th><th>Kosta</th><th>Verdsboka</th><th>Kosta</th><th>Soga til slutt</th><th>Kosta</th><th>Ærend til historia</th><th>Kosta</th><th>Bygda (bygg og born)</th><th>Kosta</th><th>Kveldane (skald, kviskring, steinar)</th><th>Kosta</th><th>I alt</th></tr>
       ${[...days.values()].map((d) => html`<tr>
         <td>${d.day}</td>
         ${cell(d.think)}
@@ -280,6 +280,7 @@ async function overview(env) {
         ${cell(d.telling)}
         ${cell(d.errand)}
         ${cell(d.village)}
+        ${cell(d.evening)}
         <td>${dollars(d.total, 4)}</td>
       </tr>`)}
     </table>`}
@@ -411,6 +412,14 @@ function villagePart(rows, part, key) {
   }
 }
 const VERDICT_WORDS = { outlawed: 'fredlaus', fined: 'bot', cleared: 'frikjend' };
+// The skald's telling by the fire (the backend's evening.js): the lines, and what listeners called out after which of them.
+const EVENING_WORDS = { deed: 'om det som har hendt', riddle: 'ei gåte', old_tale: 'eit gammalt sagn' };
+function eveningText(e, whoIs) {
+  const read = (text) => { try { const v = JSON.parse(text); return Array.isArray(v) ? v : []; } catch { return []; } };
+  const calls = read(e.calls);
+  return read(e.lines).flatMap((line, i) => [String(line), ...calls.filter((c) => c && c.after === i + 1).map((c) => `    ${whoIs(c.who)}: ${c.say}`)]).join('\n');
+}
+
 // How somebody died (the backend's deaths.js: the game says it once, their own memories go, their kin remember).
 // deaths.forgot while the game still holds a death (the backend's HELD in src/deaths.js): nothing is deleted yet.
 const HELD = -1;
@@ -454,7 +463,7 @@ async function sessionPage(env, sessionId) {
 
   // (the newest tables may be missing in an old database: then that part of the page is empty, the rest still shows)
   const none = () => ({ results: [] });
-  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards, storyErrands, villageRows, deaths, accusations] = await Promise.all([
+  const [npcs, memories, turns, security, minds, faith, prayers, tellings, talks, held, gatherings, gone, happenings, pages, sagas, errands, echoes, regards, storyErrands, villageRows, deaths, accusations, evenings, stones] = await Promise.all([
     env.DB.prepare('SELECT npc_id, name, kind, core, created_at FROM npcs WHERE session_id = ? ORDER BY name').bind(sessionId).all(),
     env.DB.prepare(
       `SELECT id, npc_id, source, about, event_type, mood, importance, note, game_day, created_at FROM memories
@@ -486,6 +495,8 @@ async function sessionPage(env, sessionId) {
        WHERE session_id = ? ORDER BY game_day DESC, created_at DESC LIMIT 200`,
     ).bind(sessionId).all().catch(none),
     env.DB.prepare('SELECT accused, accuser, proofs, verdict, truth, ending, against, stood_for, game_day FROM accusations WHERE session_id = ? ORDER BY gathering_id DESC LIMIT 20').bind(sessionId).all().catch(none),
+    env.DB.prepare("SELECT npc_id, game_day, form, title, lines, calls, about, heard FROM evenings WHERE session_id = ? AND title != '' ORDER BY game_day DESC LIMIT 40").bind(sessionId).all().catch(none),
+    env.DB.prepare("SELECT npc_id, name, line, words, game_day FROM stones WHERE session_id = ? AND line != '' ORDER BY created_at DESC LIMIT 60").bind(sessionId).all().catch(none),
   ]);
   const names = await robloxNames([session.player_id]);
   const works = villagePart(villageRows.results, 'works', 'works');
@@ -784,6 +795,27 @@ async function sessionPage(env, sessionId) {
         <td>${p.part === 'future' ? 'framtid' : 'notid'}</td>
         <td>${p.title}</td>
         <td class="text page">${p.text}</td>
+      </tr>`)}
+    </table>` : ''}
+    ${evenings.results.length > 0 ? html`<h2>Kveldane ved elden: det skalden har fortalt (${evenings.results.length})</h2>
+    <table>
+      <tr><th>Dag</th><th>Fortald av</th><th>Kva slag</th><th>Tittel</th><th>Det som vart sagt</th><th>Høyrde på</th></tr>
+      ${evenings.results.map((e) => html`<tr>
+        <td>${e.game_day}</td>
+        <td>${whoIs(e.npc_id)}</td>
+        <td>${EVENING_WORDS[e.form] || e.form}${e.about ? html` <span class="dim">(om ${whoIs(e.about)})</span>` : ''}</td>
+        <td>${e.title}</td>
+        <td class="text page">${eveningText(e, whoIs)}</td>
+        <td>${e.heard > 0 ? e.heard : html`<span class="dim">vart ikkje halden</span>`}</td>
+      </tr>`)}
+    </table>` : ''}
+    ${stones.results.length > 0 ? html`<h2>Runesteinane over dei døde (${stones.results.length})</h2>
+    <table>
+      <tr><th>Reist dag</th><th>Over</th><th>Det som står på steinen</th></tr>
+      ${stones.results.map((s) => html`<tr>
+        <td>${s.game_day}</td>
+        <td>${s.name}</td>
+        <td class="text">${s.line} ${s.words}</td>
       </tr>`)}
     </table>` : ''}
     ${sagas.results.length > 0 ? html`<h2>Soga til slutt: heile soga fortald til spelaren (${sagas.results.length})</h2>

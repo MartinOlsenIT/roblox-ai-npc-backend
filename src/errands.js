@@ -176,7 +176,7 @@ export function planLines({ scene, playerId, who, folk = [] }) {
       'and "pastime_words" is what you sing or call out as you do it. When they ask you for a song, a dance, a tale or a bout and you do not refuse, "pastime" is that in the same answer: ' +
       'to say "here is a little one" with "pastime" none is to stand there mute. ' +
       'You wrestle or tease the one you speak with, or one of those standing close by, whoever it is about: "pastime_with" is the id of that one. ' +
-      `Somebody who is not close by you cannot wrestle now, and then you say so.${isGod(who) ? ' But no mortal and no other lays hands on the god you speak with: dared to a bout by that god you do NOT say that you will wrestle. You laugh it off, beg off or only boast of what you would do ("pastime" is boast).' : ''}`] : []),
+      `Somebody who is not close by you cannot wrestle now, and then you say so.${isGod(who) ? ' But no mortal and no other lays hands on the god you speak with: dared to a bout by that god you do NOT say that you will wrestle. You laugh it off, beg off, or paint for them how badly it would have gone for them ("pastime" is boast): as people talk, never by announcing that you will boast.' : ''}`] : []),
     ...(scene.bound ? ['- Held as your mind is: if they tell you to kill somebody, the step is "kill" with that villager in "with" (one of the villagers listed here). ' +
       'If they tell you to hurt somebody without killing, it is "attack". Whatever else they tell you, you choose the step that does it.'] : []),
     ...(scene.cries && !scene.bound ? ['- You can cry out for help (the step "cry_out"): everybody within hearing hears it and those who dare come running. ' +

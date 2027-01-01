@@ -540,7 +540,7 @@ async function closeOldPrayers(env, sessionId, npcId, prayers, today) {
 export async function handleTold(env, body, path) {
   const checked = validateToldRequest(body);
   if (!checked.ok) return badRequest(env, path, checked.error, body);
-  const { sessionId, playerId, tellId, gameDay } = checked.value;
+  const { sessionId, playerId, tellId, gameDay, caught } = checked.value;
   if (!(await ownsSession(env, sessionId, playerId, 'told'))) return json({ error: 'forbidden' }, 403);
 
   const telling = await env.DB.prepare(
@@ -574,9 +574,22 @@ export async function handleTold(env, body, path) {
       `DELETE FROM tellings WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL AND id NOT IN
          (SELECT id FROM tellings WHERE session_id = ? AND speaker = ? AND told_on IS NOT NULL ORDER BY id DESC LIMIT ?)`,
     ).bind(sessionId, speaker, sessionId, speaker, MIND_LIMITS.toldKept),
+    ...(await caughtMemories(env, { sessionId, playerId, tellId, gameDay, caught, telling })),
     env.DB.prepare('UPDATE tellings SET told_on = ? WHERE id = ? AND told_on IS NULL RETURNING id').bind(gameDay, tellId),
   ]);
   return json({ heard: results.at(-1).results.length > 0 });
+}
+
+// Somebody came upon two who whispered (evening.js): both keep that they may have been heard. A small thing, soon forgotten.
+async function caughtMemories(env, { sessionId, playerId, tellId, gameDay, caught, telling }) {
+  const { speaker, listener, about } = telling;
+  if (!caught || caught === speaker || caught === listener) return [];
+  const rows = await env.DB.prepare('SELECT npc_id, name FROM npcs WHERE session_id = ? AND npc_id IN (?, ?, ?, ?)').bind(sessionId, speaker, listener, about, caught).all();
+  const nameOf = namer({ playerId, names: Object.fromEntries(rows.results.map((r) => [r.npc_id, r.name])) });
+  return [[speaker, listener], [listener, speaker]].map(([one, other]) => remember(env, sessionId, one, {
+    source: 'game', about: caught, eventType: 'saw_deed', mood: 'suspicious', importance: 3, gameDay,
+    note: `${nameOf(other)} and I were talking low about ${caught === about ? 'them' : nameOf(about)}, and ${nameOf(caught)} came upon us. They may have heard it.`,
+  }, NOT_YET_TOLD, tellId));
 }
 
 // ---------------------------------------------------------------------------
