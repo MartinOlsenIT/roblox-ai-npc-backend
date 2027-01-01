@@ -430,3 +430,38 @@ CREATE TABLE IF NOT EXISTS deaths (
   created_at  INTEGER NOT NULL,
   PRIMARY KEY (session_id, npc_id)
 );
+
+-- The skald's telling by the fire (evening.js), one a game day at most. Made only from the game's own sentences and deeds
+-- that villagers saw, never from a talk, so it is kept between sessions like the book's pages. A row with an empty title was
+-- begun and not finished. heard: how many villagers heard it to the end (0: it was not held).
+CREATE TABLE IF NOT EXISTS evenings (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id   TEXT NOT NULL,
+  game_day     INTEGER NOT NULL,
+  npc_id       TEXT NOT NULL,             -- who told it
+  form         TEXT NOT NULL DEFAULT '',  -- 'deed', 'riddle' or 'old_tale'
+  title        TEXT NOT NULL DEFAULT '',
+  lines        TEXT NOT NULL DEFAULT '[]',
+  calls        TEXT NOT NULL DEFAULT '[]', -- what listeners called out: [{ who, after, say }]
+  about        TEXT NOT NULL DEFAULT '',
+  upto         INTEGER NOT NULL DEFAULT 0, -- the newest happening, checkpoint and memory it could know of
+  story_upto   INTEGER NOT NULL DEFAULT 0,
+  memory_upto  INTEGER NOT NULL DEFAULT 0,
+  heard        INTEGER NOT NULL DEFAULT 0,
+  created_at   INTEGER NOT NULL,
+  UNIQUE (session_id, game_day)
+);
+
+-- The stones with runes over the dead (evening.js), one for each, raised when nobody can call them back any more. line: who
+-- raised it after whom, the backend's own words; words: what an AI cut after it, out of the game's own facts.
+CREATE TABLE IF NOT EXISTS stones (
+  session_id  TEXT NOT NULL,
+  npc_id      TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  raisers     TEXT NOT NULL DEFAULT '',   -- ids, by commas
+  line        TEXT NOT NULL DEFAULT '',
+  words       TEXT NOT NULL DEFAULT '',
+  game_day    INTEGER NOT NULL,
+  created_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, npc_id)
+);

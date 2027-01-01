@@ -108,6 +108,9 @@ Every game endpoint is `POST` with JSON and the header `x-game-secret`.
 | `/npc/event` | The game sees something happen (a kill, a rescue) | No |
 | `/npc/think` | A villager's turn to think (the answer says when the next turn is) | Yes |
 | `/npc/told` | A villager's words were really spoken next to the listener | No |
+| `/world/evening` | The fire is lit and people have gathered: what the skald tells tonight (`/world/evening/held` afterwards, no call) | Yes, once a game day |
+| `/world/overheard` | The player comes near two villagers who stand apart: what they whisper | Yes |
+| `/world/stone` | A dead villager's stone is raised (`/world/stones` lists those that stand, no call) | Yes, once for each dead |
 | `/god/prayers` | A god wants to hear the prayers that still wait: each with the villager's trust in that god (0 to 10), their mood and how their earlier prayers fared, and under `answered` the newest twelve answers with the first thought the villager had afterwards | No |
 | `/god/answer` | A god answered a prayer: `granted`, `sign`, `spoke`, `punished`, `refused` (heard, and told no) or `dream` | No |
 | `/npc/errand` | What a villager said in a talk that they would do is done, came to nothing, or the other never came | No |
@@ -465,6 +468,32 @@ prayer or a belief. So pages hold nothing a player typed, and they are kept when
 oldest first; `part` is `present` or `future`, and a verse has line breaks in `text`. It is AI text: the game
 shows it through Roblox's text filter, like a spoken line. The past of the world's story is the game's own
 fixed text and is not kept here.
+
+### The evening: a tale by the fire, whispers, and stones over the dead
+
+Three small things for the dark hours (`src/evening.js`, `src/evening-routes.js`). Each uses a tool form of its own, sent
+alone, and its cost is written down under the purpose `evening` in `spend`. When money is short they are the first to go.
+
+- `POST /world/evening` with `{ sessionId, playerId, gameDay, teller, present: [npcId] }` (at most 16 listeners) gives what
+  the skald tells tonight: `{ id, form, title, lines, calls: [{ who, after, say }], about, teller, held, again }`. `lines`
+  are spoken in order; `calls` are what listeners shout after line number `after`. `form` is `deed` when something has
+  happened since the last telling (happenings, story checkpoints, deeds those present saw), else `riddle` (the last line is
+  the answer) or `old_tale`. One a game day: asked again, the same comes back and costs nothing. Like a page of the book it
+  is made only from what the game itself has told, so it is kept (table `evenings`).
+- `POST /world/evening/held` with `{ sessionId, playerId, gameDay, id, present }` when it was told to the end: each who heard
+  it remembers it, and so does the skald.
+- `POST /world/overheard` with `{ sessionId, playerId, gameDay, a, b, hour?, about? }` gives what two villagers whisper:
+  `{ id, about, lines: [{ who, say }], hush }`. They talk about whoever weighs most in what the two remember from the last
+  days, or about `about` if the game asks for it, and not the same one again the next day. With nothing to whisper about the
+  answer is `{ lines: null }` and Claude is not asked. `hush` is said when the one they speak of comes near. `id` goes to
+  `/npc/told`, which may carry `caught` (the id of whoever came upon them): both then remember that they may have been heard.
+  It is made from all they remember, talks too, so it lives in `tellings` and goes when the session ends.
+- `POST /world/stone` with `{ sessionId, playerId, gameDay, npcId }` gives the runes over one who is dead for good:
+  `{ npcId, name, line, words, by, gameDay, again }`. `line` says who raised it after whom (their nearest kin, else the
+  village) in the backend's own words; `words` is cut by the AI, or a plain saying when it cannot be asked. `409 not_yet`
+  while a god can still call the dead one back. `POST /world/stones` with `{ sessionId, playerId }` gives those that stand.
+
+All of it is AI text: the game shows it through Roblox's text filter, like any spoken line.
 
 ### The telling at the end
 

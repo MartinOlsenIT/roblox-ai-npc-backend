@@ -54,6 +54,7 @@ import { handleStoryErrand, handleStoryErrandJudged, handleStoryErrandEnded } fr
 import { handleVillageWork, handleVillageChild, handleVillageGrown, handleVillageState } from './village.js';
 import { handleSessionForget, sessionFitsPlayer } from './saves.js';
 import { handleDied, handleRaised } from './deaths.js';
+import { handleEvening, handleEveningHeld, handleOverheard, handleStone, handleStones } from './evening-routes.js';
 import {
   handleWorldEvent, handleStory, handleHistory, handleGone, worldStatements, toNews, toStory, placesStatement, readPlaces, otherPeople, peopleStatement,
   goneStatement,
@@ -131,6 +132,11 @@ const GAME_ROUTES = {
   '/world/gathering': handleGathering,
   '/world/book': handleBook,
   '/world/telling': handleTelling,
+  '/world/evening': handleEvening, // (evening.js: the skald by the fire, what two whisper, the stones over the dead)
+  '/world/evening/held': handleEveningHeld,
+  '/world/overheard': handleOverheard,
+  '/world/stone': handleStone,
+  '/world/stones': handleStones,
   '/story/errand': handleStoryErrand,
   '/story/errand/judged': handleStoryErrandJudged,
   '/story/errand/ended': handleStoryErrandEnded,
@@ -218,6 +224,7 @@ async function handleRegister(env, body, path) {
     // Whoever is registered is among the living (again: a name can be given to somebody new).
     env.DB.prepare('DELETE FROM gone WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     env.DB.prepare('DELETE FROM deaths WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
+    env.DB.prepare('DELETE FROM stones WHERE session_id = ? AND npc_id = ?').bind(sessionId, npcId),
     // Raw chat goes when a player leaves. If a game server crashed and never said
     // so, it goes here, a day later at most.
     env.DB.prepare('DELETE FROM turns WHERE created_at < ?').bind(now - CHAT_KEPT_AT_MOST_MS),

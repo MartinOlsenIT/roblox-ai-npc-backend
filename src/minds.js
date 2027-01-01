@@ -332,7 +332,9 @@ export function validateToldRequest(body) {
   if (!validateId(playerId)) return fail('bad playerId');
   if (!isInt(tellId, 1, Number.MAX_SAFE_INTEGER)) return fail('bad tellId');
   if (!isInt(gameDay, 0, 10_000_000)) return fail('bad gameDay');
-  return { ok: true, value: { sessionId, playerId, tellId, gameDay } };
+  // (who came upon them while they said it, and may have heard: an id, or nothing)
+  if (body.caught !== undefined && !validateId(body.caught)) return fail('bad caught');
+  return { ok: true, value: { sessionId, playerId, tellId, gameDay, caught: body.caught || null } };
 }
 
 export function validateAnswerRequest(body) {
