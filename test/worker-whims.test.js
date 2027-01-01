@@ -122,10 +122,10 @@ test('asked for a song in a talk, they sing', () => {
     assert.deepEqual(bout(id('Leif'), who), [], 'not one who is far off');
   }
   assert.deepEqual(bout('nobody'), [['wrestle', '7']]);
-  assert.deepEqual(bout('nobody', 'thor'), []);
+  assert.deepEqual(bout('nobody', 'thor'), [['boast', null]], 'nobody lays hands on a god: it stays at big words');
   assert.deepEqual(asked({ pastime_with: id('Ketil') }), [['act', 'sing', '7', 'Hey ho, the river!']]);
   const told = (who) => planLines({ scene: plan, playerId: '7', who }).join(' ');
-  assert.ok(told('thor').includes('Nobody wrestles the god') && !told('7').includes('Nobody wrestles the god'));
+  assert.ok(told('thor').includes('lays hands on the god') && !told('7').includes('lays hands on the god'));
   assert.deepEqual(asked({ action: 'refuse' }), []);
   assert.deepEqual(asked({}, { ...plan, pastimes: false }), []);
   assert.deepEqual(asked({}, { ...plan, bound: 'god' }), []);
