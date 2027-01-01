@@ -171,6 +171,7 @@ test('whom two whisper about', () => {
   assert.equal(pickTopic({ ...base, mine: [m('x', 9, 2), m('y', 2, 10)] }), null, 'old or light things are not whispered about');
   assert.equal(sanitizeOverheard({ ...TALK, lines: TALK.lines.filter((l) => l.you) }), null, 'a talk has two in it');
   assert.equal(sanitizeOverheard({ ...TALK, hush: '' }).hush, 'Hush. Not now.');
+  assert.equal(sanitizeOverheard({ ...TALK, hush: 'Say it lower.' }).hush, 'Hush. Not now.');
 });
 
 test('two whisper about what they saw, and it becomes gossip like any other', async () => {
@@ -183,6 +184,9 @@ test('two whisper about what they saw, and it becomes gossip like any other', as
   assert.deepEqual(r.body.lines.map((l) => l.who), [id('Ragna'), id('Stein'), id('Ragna'), id('Stein')]);
   assert.equal(r.body.hush, TALK.hush);
   assert.match(prompt(), /You talk about the newcomer/);
+  assert.match(prompt(), /What Stein remembers of it \("I" and "me" is Stein, never you/);
+  assert.match(prompt(), /The newest of it, which must come up: Stein remembers, yesterday: "/);
+  assert.match(prompt(), /\nYou begin /);
   // (the last thing asked: no clue that nobody saw)
   assert.match(prompt().split('\n').at(-1), /^Somebody may be listening.*Never add a sign that is not listed/);
   assert.doesNotMatch(JSON.stringify(calls), /4242/);
