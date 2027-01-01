@@ -9,7 +9,7 @@ import {
   EVENING, OVERHEARD, STONE,
   validateEveningRequest, validateHeldRequest, validateOverheardRequest, validateStoneRequest, validateStonesRequest,
   eveningTool, eveningForm, gatherDeeds, subjectOf, buildEveningContent, sanitizeEvening, heardMemory, tellerMemory,
-  overheardTool, pickTopic, memoriesOf, buildOverheardContent, sanitizeOverheard,
+  overheardTool, pickTopic, memoriesOf, otherBegins, buildOverheardContent, sanitizeOverheard,
   stoneTool, raisersOf, firstLine, plainWords, buildStoneContent, sanitizeStone, stoneMemory, toStone,
 } from './evening.js';
 
@@ -173,11 +173,12 @@ export async function handleEveningHeld(env, body, path) {
 export async function handleOverheard(env, body, path) {
   const checked = validateOverheardRequest(body);
   if (!checked.ok) return badRequest(env, path, checked.error, body);
-  const { sessionId, playerId, gameDay, a, b, hour } = checked.value;
+  const { sessionId, playerId, gameDay, hour } = checked.value;
+  let { a, b } = checked.value;
   const refused = await ownWorld(env, path, sessionId, playerId);
   if (refused) return refused;
 
-  const npc = await loadNpc(env, sessionId, a);
+  let npc = await loadNpc(env, sessionId, a);
   if (npc && npc.ended_at !== null) return json({ error: 'session_over' }, 409);
   const remembered = (id) => env.DB.prepare(
     `SELECT id, source, about, event_type, mood, importance, note, game_day FROM memories WHERE session_id = ? AND npc_id = ? ORDER BY importance DESC, id DESC LIMIT 80`,
@@ -189,15 +190,20 @@ export async function handleOverheard(env, body, path) {
       `SELECT about FROM tellings WHERE session_id = ? AND ((speaker = ? AND listener = ?) OR (speaker = ? AND listener = ?)) AND told_on > ? ORDER BY id DESC LIMIT 8`,
     ).bind(sessionId, a, b, b, a, gameDay - OVERHEARD.again),
   ])).map((r) => r.results);
-  const other = folk.find((r) => r.npc_id === b);
+  let other = folk.find((r) => r.npc_id === b);
   if (!npc || !other || !folk.some((r) => r.npc_id === a)) return json({ error: 'npc_not_found' }, 404);
 
   const mine = mineRows.map(toMemory);
   const theirs = theirRows.map(toMemory);
   const about = checked.value.about || pickTopic({ a, b, mine, theirs, lately: latelyRows.map((r) => r.about), today: gameDay });
-  const mineOf = about ? memoriesOf(mine, about) : [];
-  const theirsOf = about ? memoriesOf(theirs, about) : [];
+  let mineOf = about ? memoriesOf(mine, about) : [];
+  let theirsOf = about ? memoriesOf(theirs, about) : [];
   if (!about || mineOf.length + theirsOf.length === 0) return json({ lines: null, reason: 'nothing_to_tell' });
+  let [held1, held2, weighed] = [myBeliefs, theirBeliefs, mine];
+  if (otherBegins(mineOf, theirsOf)) {
+    [a, b, npc, other] = [b, a, other, folk.find((r) => r.npc_id === a)];
+    [mineOf, theirsOf, held1, held2, weighed] = [theirsOf, mineOf, theirBeliefs, myBeliefs, theirs];
+  }
 
   if (await moneyIsShort(env)) return json({ error: 'rate_limited', reason: 'month_budget' }, 429);
   if (!(await takeAllowance(env, `ov:${playerId}`, { daily: OVERHEARD.perDay, cooldownMs: cooldown(env) }))) return json({ error: 'rate_limited', reason: 'overheard' }, 429);
@@ -212,7 +218,7 @@ export async function handleOverheard(env, body, path) {
       role: 'user',
       content: buildOverheardContent({
         today: gameDay, hour, other: whoIs(other), about, mine: mineOf, theirs: theirsOf,
-        beliefs: believes(myBeliefs), otherBeliefs: believes(theirBeliefs), nameOf,
+        beliefs: believes(held1), otherBeliefs: believes(held2), nameOf,
       }),
     }],
   }));
@@ -224,7 +230,7 @@ export async function handleOverheard(env, body, path) {
     `INSERT INTO tellings (session_id, speaker, listener, about, note, say, reply, importance, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? ${WHILE_HERE} RETURNING id`,
   ).bind(
     sessionId, a, b, about, cutAtWord(`${npc.name} told me, when nobody heard: ${talk.gist}`, 200),
-    cutAtWord(mySay.join(' '), 300), cutAtWord(theirSay.join(' '), 300), gossipWeight(about, mine), Date.now(), sessionId,
+    cutAtWord(mySay.join(' '), 300), cutAtWord(theirSay.join(' '), 300), gossipWeight(about, weighed), Date.now(), sessionId,
   ).first();
   if (!row) return json({ error: 'session_over' }, 409);
   return json({ id: row.id, about, lines: talk.lines.map((l) => ({ who: l.you ? a : b, say: l.say })), hush: talk.hush });

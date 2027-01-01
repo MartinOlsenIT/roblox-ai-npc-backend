@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { workerModules } from '../support/worker-modules.js';
 import {
-  eveningForm, gatherDeeds, subjectOf, sanitizeEvening, pickTopic, sanitizeOverheard, tieOf, raisersOf, firstLine, sanitizeStone, plainWords, endWhole,
+  eveningForm, gatherDeeds, subjectOf, sanitizeEvening, pickTopic, sanitizeOverheard, tieOf, raisersOf, firstLine, sanitizeStone, plainWords, endWhole, otherBegins,
 } from '../src/evening.js';
 import { DEATH } from '../src/deaths.js';
 
@@ -174,6 +174,16 @@ test('whom two whisper about', () => {
   assert.equal(sanitizeOverheard({ ...TALK, hush: 'Say it lower.' }).hush, 'Hush. Not now.');
 });
 
+test('the one who has the newest to tell begins', () => {
+  const m = (gameDay, importance = 5) => ({ gameDay, importance });
+  assert.equal(otherBegins([m(3)], [m(4)]), true);
+  assert.equal(otherBegins([m(4)], [m(3, 9)]), false);
+  assert.equal(otherBegins([m(4)], [m(4)]), false);
+  assert.equal(otherBegins([m(4)], [m(4, 8)]), true);
+  assert.equal(otherBegins([], [m(1)]), true);
+  assert.equal(otherBegins([m(1)], []), false);
+});
+
 test('two whisper about what they saw, and it becomes gossip like any other', async () => {
   assert.deepEqual((await overheard()).body, { lines: null, reason: 'nothing_to_tell' });
   assert.equal(calls.length, 0);
@@ -181,11 +191,11 @@ test('two whisper about what they saw, and it becomes gossip like any other', as
   const r = await overheard();
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.about, '4242');
-  assert.deepEqual(r.body.lines.map((l) => l.who), [id('Ragna'), id('Stein'), id('Ragna'), id('Stein')]);
+  assert.deepEqual(r.body.lines.map((l) => l.who), [id('Stein'), id('Ragna'), id('Stein'), id('Ragna')]); // (it is Stein's to tell, so Stein begins)
   assert.equal(r.body.hush, TALK.hush);
   assert.match(prompt(), /You talk about the newcomer/);
-  assert.match(prompt(), /What Stein remembers of it \("I" and "me" is Stein, never you/);
-  assert.match(prompt(), /The newest of it, which must come up: Stein remembers, yesterday: "/);
+  assert.match(prompt(), /What Ragna remembers of it \("I" and "me" is Ragna, never you/);
+  assert.match(prompt(), /The newest of it, which you must bring up: yesterday: "/);
   assert.match(prompt(), /\nYou begin /);
   // (the last thing asked: no clue that nobody saw)
   assert.match(prompt().split('\n').at(-1), /^Somebody may be listening.*Never add a sign that is not listed/);
@@ -193,8 +203,8 @@ test('two whisper about what they saw, and it becomes gossip like any other', as
   assert.equal((await post('/npc/told', { ...me, tellId: r.body.id, gameDay: 12, caught: '4242' })).body.heard, true);
   const gossip = await rows("SELECT npc_id, note FROM memories WHERE source = 'gossip'");
   assert.equal(gossip.length, 1);
-  assert.equal(gossip[0].npc_id, id('Stein'));
-  assert.match(gossip[0].note, /^Ragna told me, when nobody heard: The newcomer struck Ketil/);
+  assert.equal(gossip[0].npc_id, id('Ragna'));
+  assert.match(gossip[0].note, /^Stein told me, when nobody heard: The newcomer struck Ketil/);
   const caught = await rows("SELECT npc_id, about, mood, note FROM memories WHERE note LIKE '%came upon us%' ORDER BY npc_id");
   assert.deepEqual(caught.map((c) => [c.npc_id, c.about]), [[id('Ragna'), '4242'], [id('Stein'), '4242']]);
   assert.equal(caught[0].note, 'Stein and I were talking low about them, and the newcomer came upon us. They may have heard it.');

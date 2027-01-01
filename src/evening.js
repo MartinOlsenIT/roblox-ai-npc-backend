@@ -261,7 +261,7 @@ export function overheardTool() {
           },
         },
         gist: { type: 'string', description: 'What the other now knows from you, in one plain sentence that names who it is about.' },
-        hush: { type: 'string', description: 'Said only if somebody comes upon you: a harmless thing about work, food or weather, said aloud to cover it up. Names nobody. At most 8 words, and not one of the lines.' },
+        hush: { type: 'string', description: 'Said only if somebody comes upon you: a harmless thing said aloud to cover it up. Names nobody. At most 8 words, and not one of the lines.' },
       },
       required: ['lines', 'gist', 'hush'],
       additionalProperties: false,
@@ -291,11 +291,14 @@ const OPENINGS = [
   'You begin with what happened, said straight out.', 'You begin with a question that has been on your mind all day.', 'You begin in the middle, as if you two had spoken of it before.',
   'You begin with a word about your own work today, and come to it from there.', 'You begin with what you mean to do from now on.', 'You begin by saying how it has made you feel.',
 ];
-// What weighs on them now: the newest thing, whoever of the two it is that has it.
-function newest({ mine, theirs, name, nameOf, today }) {
-  const last = [...mine.map((m) => ({ m, whose: 'You remember' })), ...theirs.map((m) => ({ m, whose: `${name} remembers` }))]
-    .sort((x, y) => y.m.gameDay - x.m.gameDay || y.m.importance - x.m.importance)[0];
-  return last ? [`The newest of it, which must come up: ${last.whose}, ${whenWord(last.m.gameDay, today)}: "${memoryText(last.m, nameOf)}"`] : [];
+// What the one who comes upon them hears instead.
+const COVERS = ['a door that sticks', 'bread', 'a lame cow', 'a knife that needs an edge', 'a child who will not sleep', 'firewood', 'a boat that leaks', 'ale'];
+// What weighs on them now is the newest thing, and the one of the two who has it is the one who begins (the AI speaks as the one who
+// begins, and a small model gives the newest thing to that one whoever it belongs to).
+const latest = (rows) => [...rows].sort((x, y) => y.gameDay - x.gameDay || y.importance - x.importance)[0] || null;
+export function otherBegins(mine, theirs) {
+  const [m, t] = [latest(mine), latest(theirs)];
+  return !!t && (!m || t.gameDay > m.gameDay || (t.gameDay === m.gameDay && t.importance > m.importance));
 }
 
 const night = (hour) => (hour === null ? 'It is evening' : hour >= 21 || hour < 5 ? 'It is late, and dark' : hour >= 15 ? 'It is evening, and dark' : 'It is day');
@@ -317,8 +320,9 @@ export function buildOverheardContent({ today, hour = null, other, about, mine =
     ...otherBeliefs.map((t) => `- what they hold true: ${noTags(t)}`),
     '</memories>',
     '',
-    ...newest({ mine, theirs, name, nameOf, today }),
+    ...(mine.length ? [`The newest of it, which you must bring up: ${whenWord(latest(mine).gameDay, today)}: "${memoryText(latest(mine), nameOf)}"`] : []),
     OPENINGS[(today * 2 + name.length + (hour || 0)) % OPENINGS.length],
+    `The hush is about ${COVERS[(today * 3 + (hour || 0)) % COVERS.length]}.`,
     'Write what the two of you say (npc_overheard), the way people talk when they think they are alone: half sentences, a question, a doubt, something they would never say aloud in the square. ' +
     'Each says only what they themselves know or guess, by their own temper. Where they have seen different things they do not agree. Each line is one or two short sentences, at most 20 words in all.',
     'They name who they talk of at least once. No stage directions, and never an id in what is said.',
