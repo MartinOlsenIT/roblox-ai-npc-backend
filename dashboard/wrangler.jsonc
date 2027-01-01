@@ -11,7 +11,9 @@
 
   "vars": {
     // Keep equal to GLOBAL_DAILY in the backend's wrangler.jsonc (only used for the usage bar).
-    "GLOBAL_DAILY": "20000"
+    "GLOBAL_DAILY": "20000",
+    // The same monthly budget as the backend's, for the "spent this month" card.
+    "MONTHLY_BUDGET_USD": "200"
   },
 
   "observability": { "enabled": true }
